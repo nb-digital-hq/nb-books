@@ -1,0 +1,477 @@
+/*
+ * Adaptadores de los lenguajes visuales (`material`, `cupertino`, `fluent`)
+ * a la carcasa y controles de NB Books.
+ *
+ * Respeta check-ui.mjs: cero colores literales, cero `!important`, cero
+ * `backdrop-filter`, cero `outline: 0/none` y cero escalas literales.
+ */
+
+:root[data-style] .nb-carcasa {
+  background: var(--nb-fondo-ventana);
+}
+
+:root[data-style] nav.nb-lateral {
+  background: var(--nb-fondo-lateral);
+  margin: var(--nb-margen-lateral);
+  border: var(--nb-borde-lateral);
+  border-radius: var(--nb-radio-lateral);
+  box-shadow: var(--nb-sombra-lateral);
+}
+
+:root[data-style='cupertino'] nav.nb-lateral {
+  height: calc(100% - 1.5rem);
+}
+
+:root[data-style='cupertino'] .nb-lateral-interior {
+  padding-top: 0.875rem;
+  gap: 0.75rem;
+}
+
+:root[data-style='cupertino'] .nb-marca,
+:root[data-style='fluent'] .nb-marca {
+  padding-bottom: var(--nb-space-1);
+}
+
+:root[data-style='cupertino'] .nb-carcasa[data-plegada='false'] .nb-marca .nb-logo {
+  width: 3.125rem;
+  height: 3.125rem;
+}
+
+:root[data-style='fluent'] .nb-carcasa[data-plegada='false'] .nb-marca .nb-logo {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+:root[data-style] .nb-cuerpo {
+  background: var(--nb-fondo-lienzo);
+  border: var(--nb-borde-lienzo);
+  border-radius: var(--nb-radio-lienzo);
+  margin: var(--nb-margen-carcasa);
+}
+
+:root[data-style] .nb-carcasa[data-inmersivo='true'] .nb-cuerpo {
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+}
+
+:root[data-style] header.nb-banner {
+  background-color: var(--m3c-surface);
+}
+
+:root[data-style='cupertino'] header.nb-banner,
+:root[data-style='fluent'] header.nb-banner {
+  background-color: transparent;
+  padding-inline: var(--nb-space-5);
+}
+
+/* Navegación principal, barra de colapso, Ajustes y Estudio */
+:root[data-style]
+  :is(
+    .nb-destino,
+    .nb-boton-colapso,
+    .nb-ajustes-destino,
+    .nb-estudio-destino,
+    .nb-estudio-subdestino
+  ) {
+  position: relative;
+  border-radius: var(--nb-radio-nav);
+}
+
+:root[data-style='cupertino']
+  :is(
+    .nb-destino,
+    .nb-boton-colapso,
+    .nb-ajustes-destino,
+    .nb-estudio-destino,
+    .nb-estudio-subdestino
+  ) {
+  min-height: 2.125rem;
+  padding: 0.375rem 0.75rem;
+  font-size: var(--nb-text-sm);
+}
+
+:root[data-style='cupertino']
+  :is(
+    .nb-destino[aria-current='page'],
+    .nb-ajustes-destino[aria-current='true'],
+    .nb-estudio-destino[aria-current='true'],
+    .nb-estudio-subdestino[aria-current='true']
+  ) {
+  background: var(--m3c-primary);
+  color: var(--m3c-on-primary);
+  font-weight: 600;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--m3c-primary) 28%, transparent);
+}
+
+:root[data-style='cupertino'] .nb-carcasa[data-plegada='true'] .nb-boton-colapso,
+:root[data-style='cupertino'] .nb-boton-pantalla {
+  padding: 0;
+}
+
+:root[data-style='fluent']
+  :is(
+    .nb-destino,
+    .nb-boton-colapso,
+    .nb-ajustes-destino,
+    .nb-estudio-destino,
+    .nb-estudio-subdestino
+  ) {
+  min-height: 2.375rem;
+  padding: 0.5rem 0.875rem;
+}
+
+:root[data-style='fluent']
+  :is(
+    .nb-destino[aria-current='page'],
+    .nb-ajustes-destino[aria-current='true'],
+    .nb-estudio-destino[aria-current='true'],
+    .nb-estudio-subdestino[aria-current='true']
+  ) {
+  background: color-mix(in srgb, var(--m3c-on-surface) 7%, transparent);
+  color: var(--m3c-on-surface);
+  font-weight: 600;
+}
+
+:root[data-style='fluent']
+  :is(
+    .nb-destino[aria-current='page'],
+    .nb-ajustes-destino[aria-current='true'],
+    .nb-estudio-destino[aria-current='true'],
+    .nb-estudio-subdestino[aria-current='true']
+  )::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.1875rem;
+  height: 1rem;
+  border-radius: var(--nb-radio-pleno);
+  background: var(--m3c-primary);
+}
+
+:root[data-style='fluent'] .nb-carcasa[data-plegada='true'] .nb-boton-colapso,
+:root[data-style='fluent'] .nb-boton-pantalla {
+  padding: 0;
+}
+
+/* Buscadores y campos de texto */
+:root[data-style] :is(.nb-buscador, .nb-buscador-entrada, .nb-filtro-buscar, .nb-lista-filtro) {
+  border-radius: var(--nb-radio-busqueda);
+}
+
+:root[data-style] :is(.nb-campo, .nb-ir-a) {
+  border-radius: var(--nb-radio-campo);
+}
+
+:root[data-style='cupertino'] .nb-buscador-entrada {
+  min-height: 2.125rem;
+  height: 2.125rem;
+  border: var(--nb-borde-control);
+  background: color-mix(in srgb, var(--m3c-on-surface) 6%, var(--m3c-surface));
+}
+
+:root[data-style='cupertino'] .nb-buscador-entrada:focus {
+  border-color: var(--m3c-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--m3c-primary) 26%, transparent);
+}
+
+:root[data-style='fluent'] .nb-buscador-entrada {
+  min-height: 2.25rem;
+  height: 2.25rem;
+  border: var(--nb-borde-control);
+  border-bottom: 2px solid color-mix(in srgb, var(--m3c-outline) 85%, transparent);
+  background: color-mix(in srgb, var(--m3c-surface-container) 78%, var(--m3c-surface-bright) 22%);
+}
+
+:root[data-style='fluent'] .nb-buscador-entrada:focus {
+  border-color: color-mix(in srgb, var(--m3c-outline) 75%, transparent);
+  border-bottom-color: var(--m3c-primary);
+  background: var(--m3c-surface-container-low);
+}
+
+:root[data-style='fluent'] :is(.nb-filtro-buscar, .nb-lista-filtro, .nb-campo, .nb-ir-a) {
+  border: var(--nb-borde-control);
+  border-bottom: 2px solid color-mix(in srgb, var(--m3c-outline) 85%, transparent);
+  background: color-mix(in srgb, var(--m3c-surface-container) 78%, var(--m3c-surface-bright) 22%);
+}
+
+:root[data-style='fluent']
+  :is(
+    .nb-filtro-buscar:focus-within,
+    .nb-lista-filtro:focus-within,
+    .nb-campo:focus,
+    .nb-ir-a:focus
+  ) {
+  border-color: color-mix(in srgb, var(--m3c-outline) 75%, transparent);
+  border-bottom-color: var(--m3c-primary);
+  background: var(--m3c-surface-container-low);
+}
+
+/* Botones de barra, controles, chips y selects unificados */
+:root[data-style]
+  :is(
+    .nb-accion-barra,
+    .nb-accion-primaria,
+    .nb-boton,
+    .nb-accion,
+    .nb-pagina,
+    .nb-ficha,
+    .nb-ficha-opcion,
+    .nb-ficha-coleccion
+  ) {
+  border-radius: var(--nb-radio-control);
+}
+
+:root[data-style='cupertino'] :is(.nb-accion-barra, .nb-accion-primaria) {
+  height: 2.125rem;
+  min-height: 2.125rem;
+}
+
+:root[data-style='cupertino'] .nb-accion-barra,
+:root[data-style='cupertino'] .nb-boton[data-variante='secundario'],
+:root[data-style='cupertino'] .nb-boton[data-variante='contorno'] {
+  min-height: 2.125rem;
+  border: var(--nb-borde-control);
+  background: var(--m3c-surface-container);
+  color: var(--m3c-on-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--m3c-shadow) 10%, transparent);
+}
+
+:root[data-style='cupertino'] .nb-accion-primaria,
+:root[data-style='cupertino'] .nb-boton[data-variante='primario'] {
+  min-height: 2.125rem;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--m3c-on-primary) 18%, transparent),
+    0 1px 3px color-mix(in srgb, var(--m3c-primary) 26%, transparent);
+}
+
+:root[data-style='fluent'] :is(.nb-accion-barra, .nb-accion-primaria, .nb-boton, .nb-accion) {
+  min-height: 2.125rem;
+}
+
+:root[data-style='fluent'] :is(.nb-accion-barra, .nb-accion-primaria) {
+  height: 2.125rem;
+}
+
+:root[data-style='fluent'] .nb-accion-barra,
+:root[data-style='fluent'] .nb-boton[data-variante='secundario'],
+:root[data-style='fluent'] .nb-boton[data-variante='contorno'] {
+  border: var(--nb-borde-control);
+  background: color-mix(in srgb, var(--m3c-surface-container-high) 85%, transparent);
+  color: var(--m3c-on-surface);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--m3c-on-surface) 7%, transparent);
+}
+
+:root[data-style='fluent'] .nb-accion-barra:hover:not(:disabled),
+:root[data-style='fluent'] .nb-boton[data-variante='secundario']:hover:not(:disabled),
+:root[data-style='fluent'] .nb-boton[data-variante='contorno']:hover:not(:disabled) {
+  background: var(--m3c-surface-container-highest);
+}
+
+:root[data-style='fluent'] .nb-accion-primaria,
+:root[data-style='fluent'] .nb-boton[data-variante='primario'] {
+  border: 1px solid color-mix(in srgb, var(--m3c-on-primary) 14%, var(--m3c-primary));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--m3c-on-primary) 16%, transparent);
+}
+
+:root[data-style] :is(.nb-desplegable-boton, .nb-select-cara, .nb-menu-gatillo) {
+  border-radius: var(--nb-radio-select);
+  border: var(--nb-borde-control);
+}
+
+:root[data-style] :is(.nb-emergente, .nb-select-menu, .nb-menu-opciones) {
+  border: var(--nb-borde-flotante);
+  border-radius: var(--nb-radio-popover);
+  box-shadow: var(--nb-sombra-flotante);
+}
+
+:root[data-style='cupertino'] :is(.nb-menu-opciones, .nb-select-menu),
+:root[data-style='fluent'] :is(.nb-menu-opciones, .nb-select-menu) {
+  padding: var(--nb-space-2);
+  overflow-x: hidden;
+}
+
+:root[data-style='cupertino'] .nb-menu-opcion {
+  border-radius: var(--nb-radio-control);
+}
+
+/* La opción activa lleva el relleno primario; la que está bajo el cursor, un tinte
+   claramente distinto, para no confundir «elegida» con «señalada». */
+:root[data-style='cupertino'] .nb-menu-opcion.nb-menu-activa,
+:root[data-style='cupertino'] .nb-menu-opcion.nb-menu-activa:hover {
+  background: var(--m3c-primary);
+  color: var(--m3c-on-primary);
+}
+
+:root[data-style='cupertino'] .nb-menu-opcion:hover:not(.nb-menu-activa) {
+  background: color-mix(in srgb, var(--m3c-primary) 16%, transparent);
+  color: var(--m3c-on-surface);
+}
+
+:root[data-style='cupertino'] .nb-menu-opcion.nb-menu-activa .nb-menu-check {
+  color: var(--m3c-on-primary);
+}
+
+:root[data-style='fluent'] .nb-menu-opcion {
+  border-radius: var(--nb-radio-control);
+  padding-inline-start: var(--nb-space-4);
+}
+
+:root[data-style='fluent'] .nb-menu-opcion:hover:not(.nb-menu-activa) {
+  background: color-mix(in srgb, var(--m3c-on-surface) 5%, transparent);
+}
+
+:root[data-style='fluent'] .nb-menu-opcion.nb-menu-activa {
+  background: color-mix(in srgb, var(--m3c-on-surface) 8%, transparent);
+  color: var(--m3c-on-surface);
+}
+
+:root[data-style='fluent'] .nb-menu-opcion.nb-menu-activa::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 1rem;
+  border-radius: var(--nb-radio-pleno);
+  background: var(--m3c-primary);
+}
+
+/* Segmented controls, tabs y filtros */
+:root[data-style] :is(.nb-escalas, .nb-pestanas, .nb-modos, .nb-segmentado) {
+  border-radius: var(--nb-radio-segmentado);
+}
+
+:root[data-style] :is(.nb-escalas button, .nb-pestana, .nb-modo, .nb-segmento) {
+  border-radius: var(--nb-radio-segmento);
+}
+
+:root[data-style='cupertino'] :is(.nb-escalas, .nb-pestanas, .nb-modos, .nb-segmentado) {
+  padding: 0.1875rem;
+  border: var(--nb-borde-tarjeta);
+  background: color-mix(in srgb, var(--m3c-on-surface) 7%, var(--m3c-surface-container));
+}
+
+:root[data-style='cupertino']
+  :is(
+    .nb-escalas button.activa,
+    .nb-pestana[aria-selected='true'],
+    .nb-modo[aria-pressed='true'],
+    .nb-segmento[aria-selected='true']
+  ) {
+  background: var(--m3c-surface-bright);
+  color: var(--m3c-on-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--m3c-shadow) 20%, transparent);
+}
+
+:root[data-style='fluent'] :is(.nb-escalas, .nb-pestanas, .nb-modos, .nb-segmentado) {
+  padding: 0.1875rem;
+  border: 1px solid color-mix(in srgb, var(--m3c-outline-variant) 45%, transparent);
+  background: color-mix(in srgb, var(--m3c-surface-container) 60%, transparent);
+}
+
+:root[data-style='fluent']
+  :is(
+    .nb-escalas button.activa,
+    .nb-pestana[aria-selected='true'],
+    .nb-modo[aria-pressed='true'],
+    .nb-segmento[aria-selected='true'],
+    .nb-ficha[aria-pressed='true'],
+    .nb-ficha-opcion[aria-pressed='true']
+  ) {
+  background: color-mix(in srgb, var(--m3c-on-surface) 8%, transparent);
+  color: var(--m3c-on-surface);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--m3c-primary);
+}
+
+/* Barra de lectura e interruptores en toda la aplicación */
+:root[data-style] .nb-barra-lectura {
+  border-top: var(--nb-borde-control);
+}
+
+:root[data-style='cupertino'] .nb-interruptor-pista {
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 0 0.125rem;
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--m3c-outline) 55%, transparent);
+}
+
+:root[data-style='cupertino'] .nb-interruptor-pulsador {
+  width: 1.125rem;
+  height: 1.125rem;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--m3c-shadow) 24%, transparent);
+}
+
+:root[data-style='cupertino'] .nb-interruptor[aria-checked='true'] .nb-interruptor-pulsador {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+:root[data-style='fluent'] .nb-interruptor-pista {
+  width: 2.5rem;
+  height: 1.25rem;
+  padding: 0 0.1875rem;
+  border-width: 1.5px;
+  background: transparent;
+}
+
+:root[data-style='fluent'] .nb-interruptor-pulsador {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+:root[data-style='fluent'] .nb-interruptor[aria-checked='true'] .nb-interruptor-pulsador {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+:root[data-style='fluent'] .nb-interruptor[aria-checked='true'] .nb-interruptor-pista {
+  background: var(--m3c-primary);
+  border-color: var(--m3c-primary);
+}
+
+/* Tarjetas de Ajustes y hero en Cupertino / Fluent */
+:root[data-style='cupertino'] :is(.nb-marquesina, .nb-resumen-lectura, .nb-ajustes .nb-seccion) {
+  background: var(--m3c-surface-container);
+}
+
+:root[data-style='fluent'] :is(.nb-marquesina, .nb-resumen-lectura, .nb-ajustes .nb-seccion) {
+  background: color-mix(in srgb, var(--m3c-surface-container) 84%, var(--m3c-surface-bright) 16%);
+}
+
+:root[data-paper='true'] :is(.nb-emergente, .nb-select-menu, .nb-menu-opciones, .nb-barra-lectura) {
+  border: 2px solid var(--m3c-outline);
+  box-shadow: none;
+}
+
+:root[data-style='cupertino'][data-paper='true']
+  :is(
+    nav.nb-lateral,
+    .nb-accion-barra,
+    .nb-accion-primaria,
+    .nb-boton,
+    .nb-escalas button.activa,
+    .nb-pestana[aria-selected='true'],
+    .nb-modo[aria-pressed='true'],
+    .nb-segmento[aria-selected='true'],
+    .nb-interruptor-pulsador
+  ),
+:root[data-style='fluent'][data-paper='true']
+  :is(
+    .nb-accion-barra,
+    .nb-accion-primaria,
+    .nb-boton,
+    .nb-escalas button.activa,
+    .nb-pestana[aria-selected='true'],
+    .nb-modo[aria-pressed='true'],
+    .nb-segmento[aria-selected='true']
+  ) {
+  box-shadow: none;
+}

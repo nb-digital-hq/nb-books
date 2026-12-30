@@ -22,6 +22,8 @@
 
 import { FIRST_PAINT_DEFAULTS, type Setting, type SettingValue } from '$lib/bindings';
 
+import { idiomaDelSistema } from '$lib/i18n/diccionario';
+
 import { settingsSnapshot, updateSetting } from './ipc';
 
 /** Clave bajo la que vive la caché en el almacenamiento del webview. */
@@ -55,7 +57,8 @@ function almacen(): Storage | null {
  * Lee la caché de arranque.
  *
  * Nunca falla: una caché ausente, ilegible o con claves que no reconoce se
- * trata como una caché vacía y se completa con los valores por defecto.
+ * trata como una caché vacía y se completa con los valores por defecto. Sin caché
+ * es la primera apertura, y el idioma es entonces el del sistema.
  */
 export function leerCacheDeArranque(): Record<string, SettingValue> {
   const valores = { ...PRIMER_PINTADO_POR_DEFECTO };
@@ -64,7 +67,7 @@ export function leerCacheDeArranque(): Record<string, SettingValue> {
 
   try {
     const crudo = store.getItem(CLAVE_CACHE);
-    if (!crudo) return valores;
+    if (!crudo) return { ...valores, language: idiomaDelSistema() };
 
     const leido: unknown = JSON.parse(crudo);
     if (typeof leido !== 'object' || leido === null || Array.isArray(leido)) return valores;
@@ -111,14 +114,33 @@ export function olvidarCacheDeArranque(): void {
   }
 }
 
+/** Las preferencias con el idioma del sistema guardado, si nadie eligió otro. */
+async function conIdiomaDelSistema(preferencias: Setting[]): Promise<Setting[]> {
+  const guardado = preferencias.find((p) => p.key === 'language')?.value;
+  const sistema = idiomaDelSistema();
+  if (guardado !== PRIMER_PINTADO_POR_DEFECTO.language || guardado === sistema) return preferencias;
+  try {
+    const nuevo = await updateSetting('language', sistema);
+    return preferencias.map((p) => (p.key === nuevo.key ? nuevo : p));
+  } catch {
+    // Sin poder guardarlo se sigue con el valor por defecto: se puede elegir en Ajustes.
+    return preferencias;
+  }
+}
+
 /**
  * Carga las preferencias del runtime y deja la caché al día.
  *
  * Es la regla 2: la caché pinta primero, y cuando llega el valor de SQLite, si
  * difiere, gana SQLite.
+ *
+ * La primera vez no hay caché ni idioma elegido: se guarda el del sistema, que es el
+ * que ya se está viendo. Quien ya usaba la aplicación tiene caché, y no le cambia nada.
  */
 export async function cargarPreferencias(): Promise<Setting[]> {
-  const preferencias = await settingsSnapshot();
+  const primeraVez = almacen()?.getItem(CLAVE_CACHE) === null;
+  let preferencias = await settingsSnapshot();
+  if (primeraVez) preferencias = await conIdiomaDelSistema(preferencias);
   escribirCacheDeArranque(preferencias);
   return preferencias;
 }

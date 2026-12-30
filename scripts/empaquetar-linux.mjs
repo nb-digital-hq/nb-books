@@ -67,6 +67,15 @@ const config = {
 };
 correr(['build', '--config', JSON.stringify(config), ...process.argv.slice(2)], variablesGst);
 
+// La AppImage no puede llevar su propia `libwayland-client`: la de Ubuntu 22.04 choca con
+// el Mesa de un sistema nuevo y la ventana abre en blanco ("Could not create default EGL
+// display"). El empaquetador de Tauri 2.12 ya la deja fuera; el de la 2.11 la metía.
+const enAppImage = join(RAIZ, 'src-tauri', 'target', 'release', 'bundle', 'appimage', 'NB Books.AppDir', 'usr', 'lib');
+if (existsSync(join(enAppImage, 'libwayland-client.so.0'))) {
+  console.error('La AppImage lleva libwayland-client.so.0: abriría en blanco en un sistema nuevo.');
+  process.exit(1);
+}
+
 /*
  * 4. El `.tar.gz` (2026-11-14): el programa solo, sin WebKitGTK dentro.
  *

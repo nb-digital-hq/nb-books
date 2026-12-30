@@ -3,6 +3,34 @@
 All notable changes to NB Books are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+
+- Your place is saved when the text at the top of the page is very short, such as a chapter titled "2" or a one-word line of
+  dialogue. It stayed on the previous page, on the phone too.
+- Turning the page at the end of a section now goes to what comes next in the book. It followed the table of contents,
+  so parts the contents do not name were skipped without notice, in most books.
+- Chapters that share a file, as in Project Gutenberg books, open where they start instead of at the beginning of the
+  file, and “Section 3 of 61”, the outline, the page title and audiobook chapters are the right ones. Audiobooks you
+  already made are corrected when you open them. Page lists are no longer counted as chapters.
+- Going back from the first page of a chapter opens the previous one at its end, not at its beginning.
+- The position bar in “Read on the PC” takes you to that point of the book, instead of treating every chapter as
+  equally long.
+- “Read on the PC” turns pages even when the reader’s window is covered by another one.
+- In split view, the panels of the right-hand book open, and they belong to that book: contents, who’s who, notes,
+  look-ups, voice, search and study.
+- A bookmark in a PDF or a comic shows as a ribbon on its page.
+- The reading bar no longer cuts off where you are, and counts sections instead of chapters: a book’s “Chapter XII” can be
+  section 15, after its cover and prologue.
+- No light strip next to a comic fitted to the width.
+- The first time it opens, NB Books uses the language of your system, or English if it is not one of its three. It always
+  started in Spanish.
+- In the Linux AppImage, changing the speed of an audiobook no longer changes the pitch of the voice.
+- On Linux, NB Books opens on Ubuntu 22.04 and 24.04, Debian 12 and 13, Linux Mint and other distributions of those
+  years. The 1.1.0 packages needed a system library that only the newest ones have.
+- NB Hub can always install and update NB Books: its catalogue is now renewed every week instead of expiring.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

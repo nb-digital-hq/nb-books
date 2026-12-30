@@ -159,6 +159,10 @@ pub struct NavigationEntry {
 #[ts(export, export_to = "../../src/lib/bindings/")]
 pub struct Navigation {
     pub entries: Vec<NavigationEntry>,
+    /// Todos los trozos del libro en el orden en que se leen, estén o no en el
+    /// índice: es lo que sigue pasar página. Vacío en los formatos de páginas.
+    #[serde(default)]
+    pub resources: Vec<Locator>,
 }
 
 /// Lo que un formato sabe hacer.

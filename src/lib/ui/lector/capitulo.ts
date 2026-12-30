@@ -34,16 +34,28 @@ export function sinAncla(href: string): string {
   return href.split('#')[0] ?? href;
 }
 
+/** Los títulos que caen en un archivo, sin las secciones de dentro de cada uno. */
+function titulosDe(entradas: readonly NavigationEntry[], href: string): string[] {
+  const propios = entradas.filter((e) => sinAncla(e.locator.href) === href).map((e) => e.title);
+  return propios.length > 0 ? propios : entradas.flatMap((e) => titulosDe(e.children, href));
+}
+
+/** «Capítulo I – Capítulo IV»: lo que reúne un archivo con varios capítulos. */
+function deTalATal(titulos: readonly string[]): string {
+  const conTexto = titulos.filter((titulo) => titulo.trim() !== '');
+  const [primero = '', ultimo = ''] = [conTexto[0], conTexto.at(-1)];
+  return primero === ultimo ? primero : `${primero} – ${ultimo}`;
+}
+
 /** El capítulo de una posición. */
 export function capituloDe(entradas: readonly NavigationEntry[], actual: Locator): Capitulo {
   const planas = aplanar(entradas);
   const pagina = actual.locations.position ?? null;
 
   if (pagina === null) {
-    const propia = planas.filter((e) => sinAncla(e.locator.href) === sinAncla(actual.href));
     return {
       hrefs: [sinAncla(actual.href)],
-      titulo: propia[0]?.title ?? '',
+      titulo: deTalATal(titulosDe(entradas, sinAncla(actual.href))),
       desde: null,
       hasta: null
     };
@@ -98,14 +110,9 @@ export function tramosPreparables(entradas: readonly NavigationEntry[]): Tramo[]
   };
   recorrer(entradas, 0);
 
-  return [...tramos].map(([clave, { locator, titulos }]) => {
-    const conTexto = titulos.filter((titulo) => titulo.trim() !== '');
-    const primero = conTexto[0] ?? '';
-    const ultimo = conTexto.at(-1) ?? '';
-    return {
-      ...capituloDe(entradas, locator),
-      clave,
-      titulo: primero === ultimo ? primero : `${primero} – ${ultimo}`
-    };
-  });
+  return [...tramos].map(([clave, { locator, titulos }]) => ({
+    ...capituloDe(entradas, locator),
+    clave,
+    titulo: deTalATal(titulos)
+  }));
 }

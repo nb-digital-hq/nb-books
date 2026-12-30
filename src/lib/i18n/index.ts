@@ -14,6 +14,7 @@ export {
   IDIOMA_BASE,
   IDIOMAS,
   type Idioma,
+  idiomaDelSistema,
   type MensajesDeError,
   NOMBRE_DEL_IDIOMA
 } from './diccionario';

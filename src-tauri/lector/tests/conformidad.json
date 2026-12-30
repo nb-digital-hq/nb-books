@@ -270,6 +270,7 @@
             "after": " como un animal cansado.",
             "highlight": "c1.xhtmlPrimera parte La niebla bajaba del monte"
           },
+          "title": "Parte 1",
           "version": 1
         },
         "title": "Parte 1"
@@ -290,6 +291,7 @@
             "after": "áéíóú. Dos: ñandú, pingü",
             "highlight": "c2.xhtmlSegunda parte Uno: «comillas» y acentos "
           },
+          "title": "Parte 2",
           "version": 1
         },
         "title": "Parte 2"
@@ -310,9 +312,60 @@
             "after": "iaba de nombre. Cuando l",
             "highlight": "c3.xhtmlTercera parte Cuando llovía, el río camb"
           },
+          "title": "Parte 3",
           "version": 1
         },
         "title": "Parte 3"
+      }
+    ],
+    "resources": [
+      {
+        "href": "OEBPS/c1.xhtml",
+        "locations": {
+          "fragments": [
+            "#char=0"
+          ],
+          "progression": 0.0,
+          "totalProgression": 0.0
+        },
+        "mediaType": "application/xhtml+xml",
+        "text": {
+          "after": " como un animal cansado.",
+          "highlight": "c1.xhtmlPrimera parte La niebla bajaba del monte"
+        },
+        "version": 1
+      },
+      {
+        "href": "OEBPS/c2.xhtml",
+        "locations": {
+          "fragments": [
+            "#char=0"
+          ],
+          "progression": 0.0,
+          "totalProgression": 0.4276595744680851
+        },
+        "mediaType": "application/xhtml+xml",
+        "text": {
+          "after": "áéíóú. Dos: ñandú, pingü",
+          "highlight": "c2.xhtmlSegunda parte Uno: «comillas» y acentos "
+        },
+        "version": 1
+      },
+      {
+        "href": "OEBPS/c3.xhtml",
+        "locations": {
+          "fragments": [
+            "#char=0"
+          ],
+          "progression": 0.0,
+          "totalProgression": 0.7659574468085106
+        },
+        "mediaType": "application/xhtml+xml",
+        "text": {
+          "after": "iaba de nombre. Cuando l",
+          "highlight": "c3.xhtmlTercera parte Cuando llovía, el río camb"
+        },
+        "version": 1
       }
     ]
   },

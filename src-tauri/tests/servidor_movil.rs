@@ -142,6 +142,14 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
+fn solo_epub() -> nb_books_lib::reader::ProviderRegistry {
+    let mut registro = nb_books_lib::reader::ProviderRegistry::new();
+    registro.register(Box::new(
+        nb_books_lib::reader::epub::EpubFactory::solo_texto(),
+    ));
+    registro
+}
+
 fn banco(nombre: &str) -> Banco {
     let dir = nb_books_lib::paths::temporal_de_pruebas()
         .join(format!("nb-movil-{nombre}-{}", std::process::id()));
@@ -187,7 +195,8 @@ fn banco(nombre: &str) -> Banco {
             puertos: 19_831..=19_899,
         },
         || {},
-    );
+    )
+    .con_lectores(Arc::new(solo_epub()));
     servidor.encender().expect("encender");
     let puerto = servidor.direccion().expect("dirección").port();
     Banco {
@@ -348,11 +357,7 @@ fn lo_que_sube_el_telefono_entra_y_revocarlo_cierra_la_puerta() {
 #[test]
 fn la_busqueda_en_directo_es_la_del_pc_y_dice_si_el_telefono_tiene_el_libro() {
     let b = banco("buscar");
-    let mut registro = nb_books_lib::reader::ProviderRegistry::new();
-    registro.register(Box::new(
-        nb_books_lib::reader::epub::EpubFactory::solo_texto(),
-    ));
-    let documento = registro
+    let documento = solo_epub()
         .open(
             "application/epub+zip",
             &fixtures().join("minimo-valido.epub"),
@@ -398,6 +403,33 @@ fn la_busqueda_en_directo_es_la_del_pc_y_dice_si_el_telefono_tiene_el_libro() {
     )
     .json();
     assert_eq!(r["resultados"][0]["seleccionada"], true);
+}
+
+#[test]
+fn el_indice_de_un_libro_que_no_esta_en_el_telefono_trae_titulos_y_sitio() {
+    let b = banco("indice");
+    let ruta = format!("/api/v1/indice/{}", b.edicion);
+    assert_eq!(pedir(b.puerto, "GET", &ruta, None, None, "").estado, 401);
+    let token = emparejado(&b);
+    let r = pedir(b.puerto, "GET", &ruta, Some(&token), None, "");
+    assert_eq!(r.estado, 200);
+    let r = r.json();
+    let entradas = r["entradas"].as_array().expect("entradas");
+    assert!(!entradas.is_empty());
+    for e in entradas {
+        assert!(!e["title"].as_str().expect("título").is_empty());
+        assert!(e["locator"]["href"].is_string());
+        assert!(e["children"].is_array());
+    }
+    let nada = pedir(
+        b.puerto,
+        "GET",
+        "/api/v1/indice/no-existe",
+        Some(&token),
+        None,
+        "",
+    );
+    assert_eq!(nada.estado, 404);
 }
 
 /// Quita de una respuesta lo que cambia de una ejecución a otra: identificadores,
@@ -454,6 +486,7 @@ fn las_respuestas_del_contrato_son_las_grabadas() {
     );
     let grabadas = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contrato-movil");
     let regrabar = std::env::var_os("NB_GRABAR").is_some();
+    let indice = format!("/api/v1/indice/{}", b.edicion);
     for (nombre, ruta, autenticada) in [
         ("ping", "/api/v1/ping", false),
         ("seleccion", "/api/v1/seleccion", true),
@@ -461,6 +494,7 @@ fn las_respuestas_del_contrato_son_las_grabadas() {
         ("manifest", "/api/v1/manifest?since=0", true),
         ("catalogo", "/api/v1/catalogo", true),
         ("buscar-sin-indice", "/api/v1/buscar?q=prueba", true),
+        ("indice", indice.as_str(), true),
     ] {
         let r = pedir(
             b.puerto,

@@ -64,6 +64,8 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
 
   use: {
+    // La primera apertura toma el idioma del sistema, y la suite busca los textos en español.
+    locale: 'es-CO',
     baseURL: 'http://localhost:4173',
     // Se guarda el rastro solo del primer intento fallido: en verde no aporta
     // nada y llena el disco.

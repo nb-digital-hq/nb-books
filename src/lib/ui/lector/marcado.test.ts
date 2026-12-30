@@ -63,7 +63,8 @@ function sesion(capabilities: ReaderCapabilities): SessionInfo {
           },
           children: []
         }
-      ]
+      ],
+      resources: []
     },
     locator: {
       version: 1,

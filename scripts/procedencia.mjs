@@ -11,7 +11,7 @@
  * Uso:
  *   NO_STRIP=1 pnpm empaquetar:linux
  *   gh run download <ejecución de ediciones.yml> --dir <carpeta>
- *   pnpm procedencia --clave <par-de-claves.pkcs8> --ediciones <carpeta> [--salida <carpeta>]
+ *   pnpm procedencia --clave <par-de-claves.pkcs8> --clave-hub <clave minisign> --ediciones <carpeta> [--salida <carpeta>]
  *
  * `--ediciones` suma los instaladores de las ediciones que se compilan en
  * GitHub Actions (Windows, macOS y las aceleradas por GPU). Entran en la misma
@@ -79,6 +79,21 @@ export const EDICIONES = {
   'macOS con Metal (sin probar)': 'macos-arm64-metal'
 };
 
+/**
+ * La glibc más nueva que puede pedir un paquete de Linux: la de Ubuntu 22.04.
+ *
+ * Los de la 1.1.0 se compilaron en una distribución de actualización continua, pedían
+ * la 2.43 y no arrancaban en Ubuntu 24.04 ni en Debian 13. Compilaban y pasaban las
+ * pruebas: solo se ve en un sistema más antiguo que el que compila.
+ */
+export const GLIBC_MAXIMA = 35;
+
+/** La versión menor de la glibc más nueva que un binario pide (43 si pide `GLIBC_2.43`). */
+export function glibcQuePide(binario) {
+  const versiones = [...binario.toString('latin1').matchAll(/GLIBC_2\.(\d+)/g)].map((m) => Number(m[1]));
+  return Math.max(0, ...versiones);
+}
+
 /** Los instaladores que produce el empaquetador, por cómo termina su nombre. */
 const TERMINACIONES = ['-setup.exe', '.msi', '.dmg', '.deb', '.rpm', '.AppImage'];
 
@@ -112,6 +127,8 @@ function archivosDe(carpeta) {
 function instaladoresDeEdiciones(carpeta, version) {
   const encontrados = [];
   for (const artefacto of readdirSync(carpeta)) {
+    // El instalador de CUDA deja su registro como un artefacto más de la ejecución.
+    if (artefacto.startsWith('cuda-install-')) continue;
     if (!(artefacto in EDICIONES)) fallar(`Edición desconocida: ${artefacto}. Añádela a EDICIONES.`);
     const sufijo = EDICIONES[artefacto];
     if (sufijo === null) continue;
@@ -308,6 +325,10 @@ async function principal() {
     return i >= 0 ? args[i + 1] : undefined;
   };
   const clave = opcion('--clave');
+  const claveHub = opcion('--clave-hub');
+  if (clave && !claveHub) {
+    fallar('Falta --clave-hub: sin el catálogo, NB Hub no podría instalar ni actualizar esta versión.');
+  }
 
   if (git('status', '--porcelain') !== '') {
     fallar(
@@ -319,7 +340,7 @@ async function principal() {
   const fecha = git('log', '-1', '--format=%cI');
   const { version } = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'));
 
-  const paquetes = join(ROOT, 'src-tauri', 'target', 'release', 'bundle');
+  const paquetes = join(ROOT, 'src-tauri', 'target', 'ubuntu-22.04', 'release', 'bundle');
   const instaladores = ['appimage', 'deb', 'rpm', 'targz'].flatMap((tipo) => {
     const carpeta = join(paquetes, tipo);
     if (!existsSync(carpeta)) return [];
@@ -328,7 +349,7 @@ async function principal() {
       .map((n) => ({ origen: join(carpeta, n), nombre: nombrePublicado(n) }));
   });
   if (instaladores.length === 0) {
-    fallar('No hay instaladores: ejecuta antes NO_STRIP=1 pnpm empaquetar:linux');
+    fallar('No hay instaladores: ejecuta antes pnpm empaquetar:publicacion');
   }
   // Un instalador de otra versión, que quedó de una compilación anterior, se
   // firmaría como parte de esta sin que nada lo delatara.
@@ -338,6 +359,15 @@ async function principal() {
       `Estos instaladores no son de la versión ${version}:\n` +
         ajenos.map((i) => `  ${i.nombre}`).join('\n')
     );
+  }
+
+  for (const nombre of ['nb-books', 'nb-books-avx2']) {
+    const ruta = join(paquetes, 'deb', `NB Books_${version}_amd64`, 'data', 'usr', 'bin', nombre);
+    if (!existsSync(ruta)) fallar(`Falta ${nombre} en el árbol del .deb.`);
+    const pide = glibcQuePide(readFileSync(ruta));
+    if (pide > GLIBC_MAXIMA) {
+      fallar(`${nombre} pide glibc 2.${pide} y la más nueva admitida es la 2.${GLIBC_MAXIMA}: no arrancaría en Ubuntu 22.04.`);
+    }
   }
 
   const salida = resolve(opcion('--salida') ?? join(ROOT, 'src-tauri', 'target', 'publicacion', version));
@@ -384,10 +414,31 @@ async function principal() {
     )}\n`
   );
 
-  // El catálogo para NB Hub, si se da su clave. Va antes de `SHA256SUMS`, que
-  // así lo cubre también.
-  const claveHub = opcion('--clave-hub');
-  if (claveHub) {
+  if (!clave) {
+    console.log(
+      `Carpeta montada en ${salida}, SIN FIRMAR.\n` +
+        'No es una publicación: falta --clave <par-de-claves.pkcs8>.'
+    );
+    return;
+  }
+  if (!herramienta('firmar', ['--artefactos', salida, '--clave', resolve(clave)])) {
+    fallar('No se pudo firmar.');
+  }
+  // Se comprueba contra la clave del repositorio y no contra la que acaba de
+  // firmar: es la que va a usar quien verifique, y si no son la misma es ahora
+  // cuando hay que enterarse.
+  if (!existsSync(CLAVE_PUBLICA)) {
+    fallar(
+      `Firmado, pero no hay clave pública en ${CLAVE_PUBLICA}: nadie podría\n` +
+        'comprobarlo. Se obtiene con firmar --clave-publica-pem y se confirma en el repositorio.'
+    );
+  }
+  if (!herramienta('comprobar_artefactos', [salida, '--clave', CLAVE_PUBLICA])) {
+    fallar('Lo firmado no pasa la comprobación con la clave publicada. No se publica.');
+  }
+  // El catálogo para NB Hub. Va fuera de `SHA256SUMS`: lleva su propia firma y se renueva
+  // cada semana (`catalogo-hub.yml`), y la lista dejaría de cuadrar.
+  {
     const firmaMinisign = (archivo) => {
       const r = spawnSync(
         process.execPath,
@@ -422,28 +473,6 @@ async function principal() {
     writeFileSync(`${catalogo}.sig`, `${firmaMinisign(catalogo)}\n`);
   }
 
-  if (!clave) {
-    console.log(
-      `Carpeta montada en ${salida}, SIN FIRMAR.\n` +
-        'No es una publicación: falta --clave <par-de-claves.pkcs8>.'
-    );
-    return;
-  }
-  if (!herramienta('firmar', ['--artefactos', salida, '--clave', resolve(clave)])) {
-    fallar('No se pudo firmar.');
-  }
-  // Se comprueba contra la clave del repositorio y no contra la que acaba de
-  // firmar: es la que va a usar quien verifique, y si no son la misma es ahora
-  // cuando hay que enterarse.
-  if (!existsSync(CLAVE_PUBLICA)) {
-    fallar(
-      `Firmado, pero no hay clave pública en ${CLAVE_PUBLICA}: nadie podría\n` +
-        'comprobarlo. Se obtiene con firmar --clave-publica-pem y se confirma en el repositorio.'
-    );
-  }
-  if (!herramienta('comprobar_artefactos', [salida, '--clave', CLAVE_PUBLICA])) {
-    fallar('Lo firmado no pasa la comprobación con la clave publicada. No se publica.');
-  }
   console.log(`Publicación de ${version} (${commit.slice(0, 7)}) lista en ${salida}`);
 }
 

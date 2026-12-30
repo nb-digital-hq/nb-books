@@ -82,11 +82,19 @@
     type PanelDelLector,
     type Pulsacion
   } from './comandos';
-  import { anuncioDePosicion, hayPosicion, indiceDeEntrada, posicionDe } from './posicion';
+  import {
+    anuncioDePosicion,
+    hayPosicion,
+    indiceDeEntrada,
+    indicePlano,
+    mismoSitio,
+    posicionDe
+  } from './posicion';
   import {
     anotacionesDelCapitulo,
     desplazamientoDe,
     marcadoresDelCapitulo,
+    paginaMarcada,
     tintaDelCapitulo,
     type InformeDeMarcas
   } from './proyeccion';
@@ -447,7 +455,7 @@
     narrador.registrar(bloquesParaNarrar, locatorParaNarrar, quienSoy, sesion.language, {
       corridos: paginasFijas,
       alAcabar: () => {
-        const siguiente = vecino(1);
+        const siguiente = contiguo(1);
         if (siguiente) void irA(siguiente);
         return siguiente !== null;
       }
@@ -471,10 +479,12 @@
   }
 
   /** Índice plano del documento, para navegar por él con el teclado. */
-  const indice = $derived(sesion.navigation.entries);
+  const indice = $derived(indicePlano(sesion.navigation.entries));
+  /** Los trozos del libro en su orden, estén o no en el índice. */
+  const recursos = $derived(sesion.navigation.resources);
 
   /** Dónde está la lectura, para la barra de posición. */
-  const posicion = $derived(posicionDe(estado.locator, indice));
+  const posicion = $derived(posicionDe(estado.locator, sesion.navigation.entries, recursos));
   /** El capítulo en el idioma de la interfaz: «Sección 3» lo pone el runtime. */
   const capituloVisible = $derived(
     posicion.capitulo === null
@@ -558,7 +568,7 @@
   function anunciarDondeEstoy(): void {
     const encabezado = superficie?.encabezadoMasCercano?.() ?? null;
     const calculado = anuncioDePosicion(posicion, encabezado, {
-      capitulo: texto('capitulo'),
+      seccion: texto('seccion'),
       de: texto('de'),
       pagina: texto('pagina')
     });
@@ -658,10 +668,7 @@
   }
   const tituloDeLectura = $derived(
     sesion.mediaType === 'application/epub+zip'
-      ? (sesion.navigation.entries.find((entrada) => entrada.locator.href === capituloActual)
-          ?.locator.title ??
-          sesion.locator.title ??
-          sesion.title)
+      ? (posicion.capitulo ?? sesion.locator.title ?? sesion.title)
       : sesion.title
   );
 
@@ -846,7 +853,7 @@
     }
   }
 
-  async function pintar(locator: Locator) {
+  async function pintar(locator: Locator, fraccion: number | null = null) {
     fallo = null;
     let pintado: Pintado;
     try {
@@ -862,11 +869,13 @@
 
     // Y la vista va a donde dice el locator, no al principio del capítulo.
     await tick();
-    requestAnimationFrame(() => superficie?.situar(locator));
+    requestAnimationFrame(() =>
+      fraccion === null ? superficie?.situar(locator) : superficie?.situarEn(fraccion)
+    );
 
     // Con lo actual ya en pantalla, se adelanta lo siguiente, que es lo que se
     // pide casi siempre, y cuando el hilo esté libre.
-    const siguiente = vecino(1);
+    const siguiente = contiguo(1);
     const programar =
       typeof requestIdleCallback === 'function'
         ? (f: () => void) => requestIdleCallback(f, { timeout: 500 })
@@ -911,7 +920,8 @@
   }
 
   /** Mueve la lectura a un locator y lo deja apuntado en el progreso. */
-  async function irA(destino: Locator) {
+  /** `fraccion` lleva a esa parte del trozo, de 0 a 1, en lugar de a su sitio exacto. */
+  async function irA(destino: Locator, fraccion: number | null = null) {
     fallo = null;
     saltos += 1;
     try {
@@ -921,7 +931,7 @@
       return;
     }
     estado = { ...estado, locator: destino, cursor: -1, ancla: null };
-    await pintar(destino);
+    await pintar(destino, fraccion);
   }
 
   async function opcional<T>(pedir: () => Promise<T>): Promise<T | null> {
@@ -938,13 +948,14 @@
       switch (efecto.tipo) {
         case 'pagina': {
           if (superficie && superficie.avanzar(efecto.direccion)) return;
-          const destino = vecino(efecto.direccion);
+          const destino = contiguo(efecto.direccion);
           if (!destino) return;
           direccionPase = efecto.direccion;
           // El progreso lo mueve el runtime, que además dice con qué precisión
           // se resolvió: la interfaz avisa en lugar de colocar al usuario en un
-          // sitio parecido sin decírselo.
-          await irA(destino);
+          // sitio parecido sin decírselo. Hacia atrás se entra por el final, que es
+          // lo que va justo antes.
+          await irA(destino, efecto.direccion === -1 ? 1 : null);
           return;
         }
 
@@ -1065,17 +1076,27 @@
   /** Si detrás de este capítulo no hay más. Uno puede tener varias entradas en el índice. */
   function enElUltimo(): boolean {
     // Un documento de páginas tiene un solo recurso: ahí la última es la última página.
-    if (typeof estado.locator.locations.position === 'number') return vecino(1) === null;
-    const suyo = sinAncla(capituloActual);
-    const ultima = indice.findLastIndex((e) => sinAncla(e.locator.href) === suyo);
-    return ultima >= 0 && ultima === indice.length - 1;
+    return contiguo(1) === null;
   }
 
-  /** Entrada del índice contigua a la posición actual. */
+  /** El capítulo de antes o de después en el índice, saltando los que empiezan aquí mismo. */
   function vecino(direccion: 1 | -1): Locator | null {
-    const actual = indiceDeEntrada(indice, estado.locator);
-    const siguiente = (actual < 0 ? 0 : actual) + direccion;
-    return indice[siguiente]?.locator ?? null;
+    const actual = indiceDeEntrada(indice, estado.locator, recursos);
+    const suyo = indice[actual]?.locator;
+    for (let i = actual + direccion; i >= 0 && i < indice.length; i += direccion) {
+      const otro = indice[i]?.locator;
+      if (otro && !(suyo && mismoSitio(otro, suyo))) return otro;
+    }
+    return null;
+  }
+
+  /**
+   * Lo que hay al pasar la página: el trozo contiguo en el orden del libro. El índice no
+   * sirve para esto, porque se deja partes sin nombrar y entonces se saltaban.
+   */
+  function contiguo(direccion: 1 | -1): Locator | null {
+    const aqui = recursos.findIndex((r) => sinAncla(r.href) === sinAncla(capituloActual));
+    return aqui < 0 ? vecino(direccion) : (recursos[aqui + direccion] ?? null);
   }
 
   /**
@@ -1330,8 +1351,17 @@
   }
 
   function irAProgresion(progresion: number): void {
-    // Sin un Locator por progresión, se va al capítulo que la contiene: es la
-    // barra de posición del teléfono, y su precisión es la del índice.
+    const donde = Math.min(1, Math.max(0, progresion));
+    const empieza = (i: number) => recursos[i]?.locations.totalProgression ?? 1;
+    // El último que empieza ahí o antes, y dentro de él la parte que toca.
+    const cual = recursos.findLastIndex((_, i) => empieza(i) <= donde);
+    const trozo = recursos[cual];
+    if (trozo) {
+      const largo = empieza(cual + 1) - empieza(cual);
+      void irA(trozo, largo > 0 ? (donde - empieza(cual)) / largo : 0);
+      return;
+    }
+    // En un documento de páginas, la que cae a esa altura.
     if (indice.length === 0) return;
     const n = Math.min(indice.length - 1, Math.floor(progresion * indice.length));
     const destino = indice[n]?.locator;
@@ -1347,7 +1377,11 @@
         void irA(orden.locator);
         return;
       case 'irA':
-        irAProgresion(orden.progresion);
+        {
+          const pedido = indice[(orden.capitulo ?? 0) - 1]?.locator;
+          if (pedido) void irA(pedido);
+          else irAProgresion(orden.progresion);
+        }
         return;
       case 'desplazar':
         if (!superficie?.desplazar(orden.dy) && Math.abs(orden.dy) > 0) {
@@ -1373,7 +1407,7 @@
   // recibe el teclado: con la vista dividida, el teléfono maneja esa.
   $effect(() => {
     if (!activo) return;
-    const posicion = posicionDe(estado.locator, indice);
+    const posicion = posicionDe(estado.locator, sesion.navigation.entries, recursos);
     void readerPublishState({
       edicion: sesion.editionId,
       titulo: sesion.title,
@@ -1595,6 +1629,7 @@
       alAnimarPase={() => (direccionPase = null)}
       anotaciones={marcasDelCapitulo}
       puntos={puntosDelCapitulo}
+      marcada={paginaMarcada(anotaciones, paginaActual)}
       tinta={tintaDelCapituloActual}
       dibujando={estado.dibujando}
       alDibujar={(cita, tinta) => void guardarTrazo(cita, tinta)}
@@ -1642,7 +1677,7 @@
       {/if}
       {#if posicion.capituloNumero !== null && posicion.capitulosTotales !== null}
         <span class="nb-posicion-dato">
-          {texto('capitulo')}
+          {texto('seccion')}
           {posicion.capituloNumero}
           {texto('de')}
           {posicion.capitulosTotales}

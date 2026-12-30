@@ -29,6 +29,11 @@ describe('el capítulo de las funciones de estudio', () => {
     expect(c.desde).toBeNull();
   });
 
+  it('un archivo con varios capítulos los nombra a todos', () => {
+    const indice = [1, 2, 3].map((n) => entrada(`Capítulo ${n}`, locator('todo.xhtml')));
+    expect(capituloDe(indice, locator('todo.xhtml')).titulo).toBe('Capítulo 1 – Capítulo 3');
+  });
+
   it('en un PDF son las páginas hasta la siguiente entrada del índice, no el libro entero', () => {
     const indice = [
       entrada('Introducción', locator('documento', 1)),

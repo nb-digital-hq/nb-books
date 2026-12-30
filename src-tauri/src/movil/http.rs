@@ -55,6 +55,7 @@ pub fn rutas(ctx: Arc<Contexto>) -> Router {
         .route("/api/v1/audio/{seccion}", get(audio))
         .route("/api/v1/cambios", post(subir_cambios))
         .route("/api/v1/buscar", get(buscar))
+        .route("/api/v1/indice/{edicion}", get(indice))
         .route("/api/v1/control", get(control::abrir))
         .fallback(no_existe)
         .layer(axum::extract::DefaultBodyLimit::max(CUERPO_MAXIMO))
@@ -525,6 +526,24 @@ async fn buscar(
     .await;
     match resultado {
         Ok(r) => json(StatusCode::OK, &json!({ "resultados": r })),
+        Err(e) => respuesta_de(e),
+    }
+}
+
+/// El índice de un libro, para elegir capítulo desde el mando sin tener el archivo en
+/// el teléfono. Como el catálogo y la búsqueda, es del PC entero y solo en directo.
+async fn indice(State(ctx): State<Arc<Contexto>>, Path(edicion): Path<String>) -> Response {
+    let (db, lectores) = (ctx.db.clone(), ctx.lectores.clone());
+    let resultado = bloqueo(move || {
+        let lectores = lectores.ok_or(NbError::DocumentNotFound)?;
+        let conn = db.connection()?;
+        let documento = crate::search::abrir_documento(&conn, &lectores, &edicion)
+            .ok_or(NbError::DocumentNotFound)?;
+        documento.navigation()
+    })
+    .await;
+    match resultado {
+        Ok(n) => json(StatusCode::OK, &json!({ "entradas": n.entries })),
         Err(e) => respuesta_de(e),
     }
 }

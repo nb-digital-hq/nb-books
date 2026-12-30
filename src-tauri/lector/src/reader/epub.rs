@@ -61,7 +61,13 @@ struct Recurso {
     /// archivo, que no se ve en la página y no se dice en voz alta. Sigue en `texto`
     /// porque quitarlo movería todas las anotaciones y posiciones guardadas.
     cuerpo: usize,
+    /// Cuántos caracteres tiene `texto`. Contarlos en cada posición del índice costaba
+    /// un recorrido del libro entero por entrada.
+    largo: usize,
 }
+
+/// Dónde empieza cada elemento con identificador, por archivo del libro.
+type Anclas = HashMap<String, HashMap<String, usize>>;
 
 /// Un EPUB abierto.
 pub struct EpubDocument {
@@ -169,10 +175,11 @@ impl EpubDocument {
                 continue;
             };
 
-            let (texto, fronteras, anclas) = texto_plano_con_anclas(&xhtml, &HashSet::new());
+            let (texto, fronteras, anclas) = texto_plano_con_anclas(&xhtml, None);
             lomo.push(Recurso {
                 titulo: None,
                 cuerpo: anclas.get(CUERPO).copied().unwrap_or(0),
+                largo: texto.chars().count(),
                 texto,
                 fronteras,
                 href: interna,
@@ -282,7 +289,7 @@ impl EpubDocument {
     }
 
     fn total(&self) -> usize {
-        self.lomo.iter().map(|r| r.texto.chars().count()).sum()
+        self.lomo.iter().map(|r| r.largo).sum()
     }
 
     fn acumulado_hasta(&self, href: &str) -> Option<usize> {
@@ -291,7 +298,7 @@ impl EpubDocument {
             if recurso.href == href {
                 return Some(acumulado);
             }
-            acumulado += recurso.texto.chars().count();
+            acumulado += recurso.largo;
         }
         None
     }
@@ -305,6 +312,7 @@ impl EpubDocument {
         // El índice de EPUB 3 va en un recurso con `properties="nav"`; el de
         // EPUB 2, en un `toc.ncx`. Si no hay ninguno, el lomo sirve de índice:
         // un libro sin tabla de contenidos se sigue pudiendo recorrer.
+        let mut anclas = Anclas::new();
         let entradas = manifiesto
             .iter()
             .find(|(_, _, props)| {
@@ -313,8 +321,15 @@ impl EpubDocument {
                     .is_some_and(|p| p.split_whitespace().any(|v| v == "nav"))
             })
             .and_then(|(_, href, _)| resolver(base, href))
-            .and_then(|interna| contenedor.read_text(&interna).ok())
-            .map(|xhtml| self.entradas_de_nav(&xhtml, base))
+            .and_then(|interna| {
+                let xhtml = contenedor.read_text(&interna).ok()?;
+                Some((interna, xhtml))
+            })
+            .map(|(interna, xhtml)| {
+                // Sus enlaces son relativos al propio índice, no al paquete.
+                let suya = interna.rsplit_once('/').map_or("", |(dir, _)| dir);
+                self.entradas_de_nav(&xhtml, suya, contenedor, &mut anclas)
+            })
             .filter(|e| !e.is_empty());
 
         // Sin `nav`, el `toc.ncx` de EPUB 2. **Antes este comentario
@@ -331,17 +346,69 @@ impl EpubDocument {
                 .rsplit_once('/')
                 .map_or("", |(dir, _)| dir)
                 .to_owned();
-            Some(self.entradas_de_ncx(&ncx, &base_ncx)).filter(|e| !e.is_empty())
+            Some(self.entradas_de_ncx(&ncx, &base_ncx, contenedor, &mut anclas))
+                .filter(|e| !e.is_empty())
         });
 
         Navigation {
             entries: entradas.unwrap_or_else(|| self.entradas_del_lomo()),
+            resources: self
+                .lomo
+                .iter()
+                .filter_map(|r| {
+                    self.locator_at(&NativePosition::Fragment {
+                        href: r.href.clone(),
+                        offset: 0,
+                    })
+                    .ok()
+                })
+                .collect(),
         }
+    }
+
+    /// A dónde lleva un enlace del índice, con su ancla: Project Gutenberg mete
+    /// decenas de capítulos en un mismo archivo, y sin ella todos llevan a su
+    /// principio.
+    fn destino_de(
+        &self,
+        base: &str,
+        enlace: &str,
+        contenedor: &mut Archive,
+        anclas: &mut Anclas,
+    ) -> Option<Locator> {
+        let (archivo, ancla) = match enlace.split_once('#') {
+            Some((archivo, ancla)) => (archivo, Some(ancla).filter(|a| !a.is_empty())),
+            None => (enlace, None),
+        };
+        let href = resolver(base, archivo)?;
+        let recurso = self.recurso(&href)?;
+        let offset = ancla.map_or(0, |ancla| {
+            let suyas = anclas.entry(href.clone()).or_insert_with(|| {
+                contenedor
+                    .read_text(&href)
+                    .map(|xhtml| texto_plano_con_anclas(&xhtml, Some(&|_| true)).2)
+                    .unwrap_or_default()
+            });
+            suyas.get(ancla).copied().unwrap_or(0)
+        });
+        // Lo de antes del cuerpo no se ve: la primera ancla de la página es su principio.
+        let offset = if offset <= recurso.cuerpo { 0 } else { offset };
+        self.locator_at(&NativePosition::Fragment {
+            href,
+            offset: u32::try_from(offset).ok()?,
+        })
+        .ok()
     }
 
     /// El índice de un `toc.ncx`, con su jerarquía: un `navPoint` dentro de otro
     /// es un hijo, como "Escena II" dentro de "Acto III".
-    fn entradas_de_ncx(&self, ncx: &str, base: &str) -> Vec<NavigationEntry> {
+    fn entradas_de_ncx(
+        &self,
+        ncx: &str,
+        base: &str,
+        contenedor: &mut Archive,
+        anclas: &mut Anclas,
+    ) -> Vec<NavigationEntry> {
         struct Punto {
             titulo: String,
             src: Option<String>,
@@ -390,6 +457,13 @@ impl EpubDocument {
                         }
                     }
                 }
+                Ok(Event::GeneralRef(r)) if en_texto => {
+                    if let (Some(p), Some(c)) =
+                        (pila.last_mut(), crate::epub::resolver_entidad_publica(&r))
+                    {
+                        p.titulo.push(c);
+                    }
+                }
                 Ok(Event::End(e)) => match local(e.name().as_ref()).as_slice() {
                     b"text" => en_texto = false,
                     b"navPoint" => {
@@ -402,22 +476,15 @@ impl EpubDocument {
                         let locator = punto
                             .src
                             .as_deref()
-                            .and_then(|src| resolver(base, src.split('#').next().unwrap_or(src)))
-                            .and_then(|interna| {
-                                self.locator_at(&NativePosition::Fragment {
-                                    href: interna,
-                                    offset: 0,
-                                })
-                                .ok()
-                            });
+                            .and_then(|src| self.destino_de(base, src, contenedor, anclas));
                         let destino = match pila.last_mut() {
                             Some(padre) => &mut padre.hijos,
                             None => &mut raiz,
                         };
                         match locator {
                             Some(locator) if !titulo.is_empty() => destino.push(NavigationEntry {
+                                locator: locator.with_title(&titulo),
                                 title: titulo,
-                                locator,
                                 children: punto.hijos,
                             }),
                             // Un punto sin destino legible no se inventa, pero sus
@@ -459,63 +526,90 @@ impl EpubDocument {
             .collect()
     }
 
-    fn entradas_de_nav(&self, xhtml: &str, base: &str) -> Vec<NavigationEntry> {
+    /// El índice de EPUB 3. El archivo trae a veces más listas -las páginas de la
+    /// edición impresa, los puntos de referencia-, que no son capítulos: si dice cuál
+    /// es la tabla de contenidos, solo cuenta esa.
+    fn entradas_de_nav(
+        &self,
+        xhtml: &str,
+        base: &str,
+        contenedor: &mut Archive,
+        anclas: &mut Anclas,
+    ) -> Vec<NavigationEntry> {
         let mut lector = Reader::from_str(xhtml);
         lector.config_mut().check_end_names = false;
         let mut buf = Vec::new();
         let mut entradas = Vec::new();
-        let mut href_actual: Option<String> = None;
+        let mut enlace: Option<String> = None;
         let mut titulo = String::new();
+        let mut en_la_tabla = false;
+        // Cuántas de las recogidas son de la tabla de contenidos, y dónde empiezan.
+        let mut tabla: Option<(usize, usize)> = None;
 
         loop {
             match lector.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    if e.name().as_ref().ends_with(b"a") {
-                        href_actual = e.attributes().flatten().find_map(|a| {
+                Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                    b"nav" => {
+                        en_la_tabla = tabla.is_none()
+                            && e.attributes().flatten().any(|a| {
+                                a.key.local_name().as_ref() == b"type"
+                                    && a.value.split(|b| *b == b' ').any(|v| v == b"toc")
+                            });
+                        if en_la_tabla {
+                            tabla = Some((entradas.len(), 0));
+                        }
+                    }
+                    b"a" => {
+                        enlace = e.attributes().flatten().find_map(|a| {
                             (a.key.as_ref() == b"href")
                                 .then(|| String::from_utf8_lossy(&a.value).into_owned())
                         });
                         titulo.clear();
                     }
-                }
-                Ok(Event::Text(t)) => {
-                    if href_actual.is_some() {
-                        if let Ok(texto) = t.decode() {
-                            titulo.push_str(&texto);
-                        }
+                    _ => {}
+                },
+                Ok(Event::Text(t)) if enlace.is_some() => {
+                    if let Ok(texto) = t.decode() {
+                        titulo.push_str(&texto);
                     }
                 }
-                Ok(Event::End(e)) => {
-                    if e.name().as_ref().ends_with(b"a") {
-                        if let Some(href) = href_actual.take() {
-                            // El ancla se descarta: la posición la fija el
-                            // locator, no el fragmento del enlace.
-                            let sin_ancla = href.split('#').next().unwrap_or(&href).to_owned();
-                            if let Some(interna) = resolver(base, &sin_ancla) {
-                                if let Ok(locator) = self.locator_at(&NativePosition::Fragment {
-                                    href: interna,
-                                    offset: 0,
-                                }) {
-                                    let etiqueta = titulo.trim();
-                                    if !etiqueta.is_empty() {
-                                        entradas.push(NavigationEntry {
-                                            title: etiqueta.to_owned(),
-                                            locator,
-                                            children: Vec::new(),
-                                        });
-                                    }
-                                }
-                            }
+                Ok(Event::GeneralRef(r)) if enlace.is_some() => {
+                    titulo.extend(crate::epub::resolver_entidad_publica(&r));
+                }
+                Ok(Event::End(e)) => match e.local_name().as_ref() {
+                    b"nav" if en_la_tabla => {
+                        en_la_tabla = false;
+                        tabla = tabla.map(|(desde, _)| (desde, entradas.len()));
+                    }
+                    b"a" => {
+                        let etiqueta = titulo.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let destino = enlace
+                            .take()
+                            .filter(|_| !etiqueta.is_empty())
+                            .and_then(|e| self.destino_de(base, &e, contenedor, anclas));
+                        if let Some(locator) = destino {
+                            entradas.push(NavigationEntry {
+                                locator: locator.with_title(&etiqueta),
+                                title: etiqueta,
+                                children: Vec::new(),
+                            });
                         }
                     }
-                }
+                    _ => {}
+                },
                 Ok(Event::Eof) | Err(_) => break,
                 _ => {}
             }
             buf.clear();
         }
 
-        entradas
+        match tabla {
+            Some((desde, hasta)) if hasta > desde => {
+                entradas.truncate(hasta);
+                entradas.split_off(desde)
+            }
+            _ => entradas,
+        }
     }
 }
 
@@ -585,7 +679,7 @@ impl DocumentProvider for EpubDocument {
             contexto,
         )?;
 
-        if let Some(titulo) = self.titulo_de(href) {
+        if let Some(titulo) = self.titulo_de(href, offset) {
             locator = locator.with_title(&titulo);
         }
         Ok(locator)
@@ -886,7 +980,8 @@ impl DocumentProvider for EpubDocument {
         let pares: Vec<Par> = pares.into_iter().filter(|p| p.audio == audio).collect();
 
         let ids: HashSet<String> = pares.iter().filter_map(|p| p.fragmento.clone()).collect();
-        let (_, _, anclas) = texto_plano_con_anclas(&contenedor.read_text(href)?, &ids);
+        let (_, _, anclas) =
+            texto_plano_con_anclas(&contenedor.read_text(href)?, Some(&|id| ids.contains(id)));
         let mut marcas = Vec::with_capacity(pares.len());
         for par in &pares {
             // Un fragmento que no está en el capítulo cae al principio: el tramo se
@@ -920,12 +1015,40 @@ impl DocumentProvider for EpubDocument {
 }
 
 impl EpubDocument {
-    fn titulo_de(&self, href: &str) -> Option<String> {
-        self.navegacion
-            .entries
-            .iter()
-            .find(|e| e.locator.href == href)
-            .map(|e| e.title.clone())
+    /// El capítulo de una posición: la última entrada del índice que no empieza
+    /// después. Un archivo que el índice no nombra es la continuación del anterior.
+    fn titulo_de(&self, href: &str, offset: usize) -> Option<String> {
+        fn recorrer<'a>(
+            entradas: &'a [NavigationEntry],
+            sitio: &dyn Fn(&Locator) -> Option<(usize, usize)>,
+            aqui: (usize, usize),
+            mejor: &mut Option<((usize, usize), &'a str)>,
+        ) {
+            for e in entradas {
+                if let Some(suyo) = sitio(&e.locator).filter(|s| *s <= aqui) {
+                    if mejor.is_none_or(|(m, _)| suyo >= m) {
+                        *mejor = Some((suyo, &e.title));
+                    }
+                }
+                recorrer(&e.children, sitio, aqui, mejor);
+            }
+        }
+        let orden = |href: &str| self.lomo.iter().position(|r| r.href == href);
+        let sitio = |l: &Locator| {
+            let desde = l.locations.fragments.iter().find_map(|f| {
+                f.strip_prefix("#char=")
+                    .and_then(|n| n.parse::<usize>().ok())
+            });
+            Some((orden(&l.href)?, desde.unwrap_or(0)))
+        };
+        let mut mejor = None;
+        recorrer(
+            &self.navegacion.entries,
+            &sitio,
+            (orden(href)?, offset),
+            &mut mejor,
+        );
+        mejor.map(|(_, titulo)| titulo.to_owned())
     }
 }
 
@@ -1290,7 +1413,7 @@ const FIN_DE_BLOQUE: char = '\0';
 /// compara el texto con el de la versión anterior sobre libros reales.
 #[cfg(test)]
 fn texto_plano(xhtml: &str) -> (String, Vec<usize>) {
-    let (texto, fronteras, _) = texto_plano_con_anclas(xhtml, &HashSet::new());
+    let (texto, fronteras, _) = texto_plano_con_anclas(xhtml, None);
     (texto, fronteras)
 }
 
@@ -1314,7 +1437,7 @@ const CUERPO: &str = "\u{1}cuerpo";
 /// discreparía de la primera.
 fn texto_plano_con_anclas(
     xhtml: &str,
-    anclas: &HashSet<String>,
+    quiere: Option<&dyn Fn(&str) -> bool>,
 ) -> (String, Vec<usize>, HashMap<String, usize>) {
     let mut lector = Reader::from_str(xhtml);
     lector.config_mut().check_end_names = false;
@@ -1331,14 +1454,19 @@ fn texto_plano_con_anclas(
                 salida.push(ANCLA);
                 en_orden.push(CUERPO.to_owned());
             }
-            if !anclas.is_empty() && descartando == 0 && !sin_texto {
-                let id = e.attributes().flatten().find_map(|a| {
-                    (a.key.as_ref() == b"id")
-                        .then(|| String::from_utf8_lossy(&a.value).into_owned())
-                });
-                if let Some(id) = id.filter(|id| anclas.contains(id)) {
-                    salida.push(ANCLA);
-                    en_orden.push(id);
+            if let (Some(quiere), true) = (quiere, descartando == 0 && !sin_texto) {
+                // `name` es la forma antigua de lo mismo, solo en los enlaces.
+                let enlace = e.name().as_ref() == b"a";
+                for a in e.attributes().flatten() {
+                    let clave = a.key.as_ref();
+                    if clave != b"id" && !(enlace && clave == b"name") {
+                        continue;
+                    }
+                    let id = String::from_utf8_lossy(&a.value).into_owned();
+                    if quiere(&id) && en_orden.last() != Some(&id) {
+                        salida.push(ANCLA);
+                        en_orden.push(id);
+                    }
                 }
             }
         }
@@ -1702,7 +1830,8 @@ mod pruebas_de_bloques {
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect();
-        let (con, fronteras_con, anclas) = texto_plano_con_anclas(xhtml, &ids);
+        let (con, fronteras_con, anclas) =
+            texto_plano_con_anclas(xhtml, Some(&|id| ids.contains(id)));
         let (sin, fronteras_sin) = texto_plano(xhtml);
         assert_eq!(con, sin);
         assert_eq!(fronteras_con, fronteras_sin);
@@ -1725,7 +1854,7 @@ mod pruebas_de_bloques {
     #[test]
     fn el_cuerpo_empieza_despues_del_titulo_del_archivo() {
         let cuerpo = |xhtml: &str| {
-            let (texto, _, anclas) = texto_plano_con_anclas(xhtml, &Default::default());
+            let (texto, _, anclas) = texto_plano_con_anclas(xhtml, None);
             assert_eq!(texto, texto_plano_anterior(xhtml));
             let desde = anclas.get(CUERPO).copied().unwrap_or(0);
             texto.chars().skip(desde).collect::<String>()

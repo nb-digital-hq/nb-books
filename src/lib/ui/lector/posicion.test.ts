@@ -13,6 +13,7 @@ import {
   hayPosicion,
   indiceDeEntrada,
   indicePlano,
+  mismoSitio,
   posicionDe
 } from './posicion';
 import { esTituloDePagina, tituloDeEntrada } from './titulosPagina';
@@ -115,7 +116,7 @@ describe('dónde está la lectura', () => {
 
 describe('anuncio accesible de dónde estoy', () => {
   const etiquetas = {
-    capitulo: 'Capítulo',
+    seccion: 'Sección',
     de: 'de',
     pagina: 'Página'
   };
@@ -132,7 +133,7 @@ describe('anuncio accesible de dónde estoy', () => {
 
     const texto = anuncioDePosicion(posicion, 'Macondo al amanecer', etiquetas);
     expect(texto).toBe(
-      'El coronel Aureliano Buendía. Capítulo 1 de 20. Macondo al amanecer. Página 5, 25 %'
+      'El coronel Aureliano Buendía. Sección 1 de 20. Macondo al amanecer. Página 5, 25 %'
     );
   });
 
@@ -147,7 +148,7 @@ describe('anuncio accesible de dónde estoy', () => {
     };
 
     const texto = anuncioDePosicion(posicion, 'Capítulo 1', etiquetas);
-    expect(texto).toBe('Capítulo 1 de 10. 10 %');
+    expect(texto).toBe('Capítulo 1. Sección 1 de 10. 10 %');
   });
 
   it('anuncia sólo página cuando no hay porcentaje ni capítulo', () => {
@@ -286,5 +287,39 @@ describe('qué entrada del índice es la de una posición', () => {
     const libro = [entrada('Uno', 'c1.xhtml'), entrada('Dos', 'c2.xhtml')];
     expect(indiceDeEntrada(libro, locator('c2.xhtml'))).toBe(1);
     expect(indiceDeEntrada(libro, locator('portada.xhtml'))).toBe(-1);
+  });
+
+  const en = (href: string, caracter: number) =>
+    locator(href, { fragments: [`#char=${caracter}`] });
+  const con = (titulo: string, donde: Locator): NavigationEntry => ({
+    title: titulo,
+    locator: { ...donde, title: titulo },
+    children: []
+  });
+
+  it('varios capítulos en un mismo archivo se distinguen por dónde empiezan', () => {
+    const libro = [
+      con('Uno', en('todo.xhtml', 0)),
+      con('Dos', en('todo.xhtml', 900)),
+      con('Tres', en('todo.xhtml', 2000))
+    ];
+    expect(posicionDe(en('todo.xhtml', 899), libro).capituloNumero).toBe(1);
+    expect(posicionDe(en('todo.xhtml', 900), libro).capitulo).toBe('Dos');
+    expect(posicionDe(en('todo.xhtml', 9000), libro).capituloNumero).toBe(3);
+  });
+
+  it('lo que el índice no nombra continúa el capítulo de antes', () => {
+    const recursos = ['portada', 'c1', 'c1-bis', 'c2'].map((h) => en(h, 0));
+    const libro = [con('Uno', en('c1', 0)), con('Dos', en('c2', 50))];
+    expect(indiceDeEntrada(libro, en('c1-bis', 300), recursos)).toBe(0);
+    expect(indiceDeEntrada(libro, en('c2', 10), recursos)).toBe(0);
+    expect(indiceDeEntrada(libro, en('c2', 50), recursos)).toBe(1);
+    expect(indiceDeEntrada(libro, en('portada', 0), recursos)).toBe(-1);
+  });
+
+  it('dos entradas señalan el mismo sitio si coinciden archivo, página y carácter', () => {
+    expect(mismoSitio(en('c1', 5), en('c1', 5))).toBe(true);
+    expect(mismoSitio(en('c1', 5), en('c1', 6))).toBe(false);
+    expect(mismoSitio(locator('/', { position: 1 }), locator('/', { position: 2 }))).toBe(false);
   });
 });

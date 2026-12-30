@@ -204,3 +204,29 @@ describe('ediciones de otras plataformas', () => {
     expect(nombreDeEdicion('windows-x64', 'NB Books.exe')).toBeNull();
   });
 });
+
+describe('la glibc que pide un paquete de Linux', () => {
+  const pide = (texto: string) =>
+    Number(
+      execFileSync(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          `const m = await import(${JSON.stringify(GUION)});
+           console.log(m.glibcQuePide(Buffer.from(process.argv[1], 'latin1')), m.GLIBC_MAXIMA);`,
+          texto
+        ],
+        { encoding: 'utf8' }
+      ).split(' ')[0]
+    );
+
+  it('es la más nueva de todas, comparada como número', () => {
+    expect(pide('GLIBC_2.2.5|GLIBC_2.9|GLIBC_2.35|GLIBCXX_3.4.30')).toBe(35);
+    expect(pide('GLIBC_2.35|GLIBC_2.43')).toBe(43);
+  });
+
+  it('es cero en lo que no es un programa de Linux', () => {
+    expect(pide('nada')).toBe(0);
+  });
+});

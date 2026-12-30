@@ -484,7 +484,7 @@ pub fn con_pasajes_mientras(
 }
 
 /// Abre el archivo disponible de una edición, si lo hay.
-fn abrir_documento(
+pub(crate) fn abrir_documento(
     conn: &Connection,
     registry: &ProviderRegistry,
     edition_id: &str,

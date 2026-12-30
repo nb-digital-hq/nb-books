@@ -1,6 +1,9 @@
 /**
  * La línea de la barra inferior de lectura: «Página 3 de 120 · 2 h» o
- * «Capítulo 4 de 30 · 25 min».
+ * «Sección 4 de 30 · 25 min».
+ *
+ * Se dice «Sección» porque se cuentan las entradas del índice, también la portada o
+ * el prólogo: el «Chapter XII» de un libro puede ser la 15.
  *
  * El lector entrega cifras y no la frase hecha. La barra la compone con los
  * textos del idioma de ahora, así que cambiar de idioma con un libro abierto la
@@ -19,7 +22,7 @@ export interface DatosDePosicion {
 
 export interface EtiquetasDePosicion {
   pagina: string;
-  capitulo: string;
+  seccion: string;
   de: string;
 }
 
@@ -38,7 +41,7 @@ export function detalleDePosicion(
         : `${t.pagina} ${datos.pagina}`
     );
   } else if (datos.capituloNumero !== null && datos.capitulosTotales !== null) {
-    partes.push(`${t.capitulo} ${datos.capituloNumero} ${t.de} ${datos.capitulosTotales}`);
+    partes.push(`${t.seccion} ${datos.capituloNumero} ${t.de} ${datos.capitulosTotales}`);
   }
   const resto = ritmo(datos.queda);
   if (resto) partes.push(resto);

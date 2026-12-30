@@ -114,7 +114,11 @@ impl DocumentProvider for DocumentoDeSecciones {
             })
             .collect::<NbResult<Vec<_>>>()?;
 
-        Ok(Navigation { entries })
+        let resources = entries
+            .iter()
+            .map(|e: &NavigationEntry| e.locator.clone())
+            .collect();
+        Ok(Navigation { entries, resources })
     }
 
     fn locator_at(&self, position: &NativePosition) -> NbResult<Locator> {

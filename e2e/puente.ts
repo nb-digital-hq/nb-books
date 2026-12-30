@@ -2507,14 +2507,19 @@ export async function montarPuente(
             ? {
                 entries: capitulos
                   ? paginasDelPdf
-                  : [{ title: 'Página 1', locator: locatorDelPdf, children: [] }]
+                  : [{ title: 'Página 1', locator: locatorDelPdf, children: [] }],
+                resources: []
               }
             : {
                 entries: Array.from({ length: capitulos ?? 1 }, (_, i) => ({
                   title: `Capítulo ${i + 1}`,
                   locator: i ? { ...locator, href: `c${i + 1}.xhtml` } : locator,
                   children: []
-                }))
+                })),
+                // Un trozo por capítulo, en el orden en que se leen.
+                resources: Array.from({ length: capitulos ?? 1 }, (_, i) =>
+                  i ? { ...locator, href: `c${i + 1}.xhtml` } : locator
+                )
               },
           // Se abre donde se guardó, como el runtime: sin esto ninguna prueba podía
           // ver que reabrir un libro no volvía a la posición guardada.

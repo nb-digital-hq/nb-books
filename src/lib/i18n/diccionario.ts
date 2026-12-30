@@ -53,6 +53,20 @@ export function esIdioma(valor: unknown): valor is Idioma {
 }
 
 /**
+ * El idioma del sistema, si es uno de los que se hablan. Solo se usa la primera vez, cuando
+ * todavía no hay ninguno elegido; a falta de coincidencia, inglés, como en NB Sound.
+ */
+export function idiomaDelSistema(): Idioma {
+  const pedidos =
+    typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? []), navigator.language];
+  for (const etiqueta of pedidos) {
+    const base = etiqueta?.slice(0, 2).toLowerCase();
+    if (esIdioma(base)) return base;
+  }
+  return 'en';
+}
+
+/**
  * Comprobación en tiempo de compilación de que **todo** código de error de Rust
  * tiene mensaje.
  *

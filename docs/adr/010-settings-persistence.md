@@ -69,7 +69,9 @@ ya está en pantalla, donde la latencia del puente es irrelevante.
 
 1. Escribir una preferencia escribe **primero** en SQLite; la caché se actualiza después.
 2. Al arrancar, la caché pinta; cuando llega el valor de SQLite, si difiere, gana SQLite y la caché se reescribe.
-3. La caché ausente o corrupta no es un error: se pinta con los valores por defecto y se reconstruye.
+3. La caché ausente o corrupta no es un error: se pinta con los valores por defecto y se reconstruye. Ausente es
+   además la primera apertura: si nadie eligió idioma, se toma el del sistema (inglés si no es ninguno de los tres) y
+   se guarda como preferencia. A quien ya usaba la aplicación no le cambia.
 4. Las preferencias que contienen secretos (claves de API) quedan fuera de ambos sitios: viven en el almacén de
    credenciales del sistema operativo.
 

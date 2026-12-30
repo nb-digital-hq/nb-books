@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { Locator } from '$lib/bindings';
+import type { Locator, OutlineEntry } from '$lib/bindings';
 
 import {
   colocar,
@@ -19,6 +19,7 @@ import {
   indiceDe,
   marcaEn,
   normalizar,
+  paginaMarcada,
   textoEntre
 } from './proyeccion';
 import { fundirRectangulos } from './resaltados';
@@ -269,6 +270,20 @@ describe('los puntos: lo que señala un sitio y no un tramo', () => {
     // Una fracción del documento entero no dice en qué carácter de este
     // capítulo cae: redondearla pondría la cinta en otro párrafo.
     expect(desplazamientoDe(locator('c1', null), 'c1')).toBeNull();
+  });
+});
+
+describe('el marcador de una página fija', () => {
+  const marca = (kind: string, position: number, lost = false) =>
+    ({
+      lost,
+      annotation: { kind, target: { locations: { position } } }
+    }) as unknown as OutlineEntry;
+
+  it('se señala en su página y en ninguna otra', () => {
+    const entradas = [marca('bookmark', 3), marca('highlight', 5), marca('bookmark', 7, true)];
+    expect(paginaMarcada(entradas, 3)).toBe(true);
+    expect([4, 5, 7, null].some((p) => paginaMarcada(entradas, p))).toBe(false);
   });
 });
 

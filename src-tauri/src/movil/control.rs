@@ -67,7 +67,14 @@ pub enum Orden {
     /// Abrir una edición en el lector.
     Abrir { edicion: String },
     /// Ir a una progresión total, de 0 a 1: la barra de posición del teléfono.
-    IrA { progresion: f64 },
+    IrA {
+        progresion: f64,
+        /// El capítulo, empezando por uno, cuando el teléfono no tiene el índice y solo
+        /// sabe cuántos hay.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        capitulo: Option<u32>,
+    },
     /// Ir a un Locator concreto: una entrada del índice, una anotación, la
     /// posición del teléfono.
     IrAlLocator { locator: Locator },
@@ -88,7 +95,9 @@ impl Orden {
         match self {
             Self::Comando { id } => COMANDOS.contains(&id.as_str()),
             Self::Abrir { edicion } => !edicion.is_empty() && edicion.len() <= 64,
-            Self::IrA { progresion } => progresion.is_finite() && (0.0..=1.0).contains(progresion),
+            Self::IrA { progresion, .. } => {
+                progresion.is_finite() && (0.0..=1.0).contains(progresion)
+            }
             // La forma ya la comprobó el tipo al leer la orden.
             Self::IrAlLocator { .. } => true,
             Self::Desplazar { dy } => dy.is_finite() && dy.abs() <= DESPLAZAMIENTO_MAXIMO,
@@ -310,7 +319,13 @@ mod tests {
                 id: "resaltar".to_owned()
             }
         ));
-        assert!(!puente.ordenar("t", Orden::IrA { progresion: 1.5 }));
+        assert!(!puente.ordenar(
+            "t",
+            Orden::IrA {
+                progresion: 1.5,
+                capitulo: None
+            }
+        ));
         assert!(!puente.ordenar("t", Orden::Desplazar { dy: f64::NAN }));
         assert!(recibidas.try_recv().is_err(), "ninguna llegó a la interfaz");
         assert_eq!(puente.controlador(), None);
@@ -326,7 +341,13 @@ mod tests {
                 id: "pagina-siguiente".to_owned()
             }
         ));
-        assert!(puente.ordenar("b", Orden::IrA { progresion: 0.5 }));
+        assert!(puente.ordenar(
+            "b",
+            Orden::IrA {
+                progresion: 0.5,
+                capitulo: None
+            }
+        ));
         assert_eq!(puente.controlador().as_deref(), Some("b"));
         assert_eq!(
             recibidas.try_recv().ok(),

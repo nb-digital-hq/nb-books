@@ -29,7 +29,15 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -48,6 +56,7 @@ const NECESARIOS = {
   audioconvert: 'convertir entre formatos de muestra',
   audioresample: 'cambiar la frecuencia de muestreo',
   volume: 'el volumen del <audio>',
+  audiofx: 'scaletempo: cambiar la velocidad sin deformar la voz',
   ogg: 'el contenedor del audio preparado y de la voz neuronal',
   opus: 'el códec del audio preparado y de la voz neuronal',
   audioparsers: 'analizar MP3, que es lo que devuelve la voz de un servicio',
@@ -82,7 +91,9 @@ if (!origen) {
 }
 const explorador = EXPLORADORES.find((e) => existsSync(e));
 if (!explorador) {
-  console.error('No se encuentra gst-plugin-scanner, que GStreamer necesita para cargar complementos.');
+  console.error(
+    'No se encuentra gst-plugin-scanner, que GStreamer necesita para cargar complementos.'
+  );
   process.exit(1);
 }
 
@@ -105,7 +116,9 @@ for (const nombre of Object.keys(NECESARIOS)) {
 if (faltan.length > 0) {
   console.error('\nFaltan complementos de GStreamer en el sistema que construye:\n');
   for (const f of faltan) console.error(`  ${f}`);
-  console.error('\nSin ellos el AppImage arrancaría y no sonaría. Instala gst-plugins-base y -good.\n');
+  console.error(
+    '\nSin ellos el AppImage arrancaría y no sonaría. Instala gst-plugins-base y -good.\n'
+  );
   process.exit(1);
 }
 copyFileSync(explorador, join(ayudantes, 'gst-plugin-scanner'));
@@ -117,8 +130,13 @@ copyFileSync(explorador, join(ayudantes, 'gst-plugin-scanner'));
 //.
 const tienePatchelf = spawnSync('patchelf', ['--version'], { stdio: 'ignore' }).status === 0;
 if (!tienePatchelf) {
-  const linuxdeploy = join(homedir(), '.cache', 'tauri', 'linuxdeploy-x86_64.AppImage');
-  if (existsSync(linuxdeploy)) {
+  // Tauri 2.12 lo guarda con su revisión en el nombre: linuxdeploy-07333c6-x86_64.AppImage.
+  const cache = join(homedir(), '.cache', 'tauri');
+  const suyo =
+    existsSync(cache) &&
+    readdirSync(cache).find((n) => /^linuxdeploy-(\w+-)?x86_64\.AppImage$/.test(n));
+  if (suyo) {
+    const linuxdeploy = join(cache, suyo);
     const carpetaBin = join(DESTINO, 'bin');
     mkdirSync(carpetaBin, { recursive: true });
     execFileSync(linuxdeploy, ['--appimage-extract', 'usr/bin/patchelf'], {
@@ -143,4 +161,3 @@ console.log(
   `GStreamer: ${Object.keys(NECESARIOS).length} complementos de ${origen}, y el explorador.`
 );
 for (const v of variables) console.log(v);
-

@@ -1415,7 +1415,8 @@ test('las anotaciones de todos los libros se ven en Estudio y llevan a su sitio'
   await page.getByRole('button', { name: 'Abrir en el lector' }).focus();
   await page.keyboard.press('Enter');
 
-  await expect(page.getByRole('heading', { name: 'Capítulo 1' })).toBeVisible();
+  // El título es el del capítulo de la anotación, no el de donde se dejó el libro.
+  await expect(page.getByRole('heading', { name: 'Capítulo 2' })).toBeVisible();
   await expect
     .poll(async () => {
       const destinos = await argumentosDe(page, 'save_progress');

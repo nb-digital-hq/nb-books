@@ -86,6 +86,21 @@ function capitulos(
   }));
 }
 
+/**
+ * En qué capítulo del primer nivel está la lectura. Por la progresión si la hay: la
+ * posición puede estar en una sección de dentro, que aquí no sale.
+ */
+function dondeEsta(entradas: readonly NavigationEntry[], actual: Locator): number {
+  const suya = progresion(actual);
+  if (typeof actual.locations.position === 'number' || suya === null)
+    return indiceDeEntrada(entradas, actual);
+  const porProgresion = entradas.findLastIndex((e) => {
+    const desde = progresion(e.locator);
+    return desde !== null && desde <= suya + 1e-9;
+  });
+  return porProgresion >= 0 ? porProgresion : indiceDeEntrada(entradas, actual);
+}
+
 /** Los tramos de la franja, reuniendo capítulos seguidos si son más que los cubos. */
 function tramosDe(
   entradas: readonly NavigationEntry[],
@@ -94,7 +109,7 @@ function tramosDe(
 ): Tramo[] {
   const lista = capitulos(entradas);
   const tramos: Tramo[] = [];
-  const aqui = actual === null ? -1 : indiceDeEntrada(entradas, actual);
+  const aqui = actual === null ? -1 : dondeEsta(entradas, actual);
   const paso = Math.max(1, Math.ceil(lista.length / cubos));
   for (let i = 0; i < lista.length; i += paso) {
     const primero = lista[i];

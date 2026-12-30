@@ -187,6 +187,22 @@ export const LARGO_DE_ANTES = 80;
 /** Con menos letras, una cita aparece en media obra y no dice dónde se está. */
 export const CITA_MINIMA = 8;
 
+/**
+ * La cita de un bloque y, si es corto, con lo que le sigue hasta que se pueda anclar.
+ *
+ * Un capítulo titulado «2» o un «—Sí.» arriba de la página no daban para una cita, y la
+ * posición se quedaba en la página de antes. El runtime busca en el texto seguido, así que
+ * lo unido con un espacio es lo mismo que lo que hay en el libro.
+ */
+export function citaDesde(textos: Iterable<string>): string {
+  let cita = '';
+  for (const texto of textos) {
+    cita = `${cita} ${texto.trim()}`.trim();
+    if (cita.length >= CITA_MINIMA) break;
+  }
+  return cita;
+}
+
 /** Lo que va justo antes de la cita seleccionada, para anclarla donde está. */
 export function antesDeLaCita(estado: EstadoDelLector): string {
   if (estado.libre && estado.libre.trim().length > 0) return estado.antes ?? '';

@@ -1,0 +1,93 @@
+name: Catálogo de Hub
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release estable publicada; vacío selecciona la más reciente
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalogo-hub-books
+  cancel-in-progress: false
+
+jobs:
+  catalogo:
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      PUBLICATION_DIR: ./.hub-publication
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar release y recuperar su configuración
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {mkdirSync,appendFileSync} from 'node:fs';
+          let tag=process.env.RELEASE_TAG;
+          if (!tag) tag=JSON.parse(execFileSync('gh',['release','view','--json','tagName'],{encoding:'utf8'})).tagName;
+          if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) throw Error('RELEASE_TAG_INVALID');
+          const release=JSON.parse(execFileSync('gh',['release','view',tag,'--json','tagName,isDraft,isPrerelease'],{encoding:'utf8'}));
+          if (release.isDraft || release.isPrerelease || release.tagName!==tag) throw Error('RELEASE_NOT_PUBLISHED');
+          const config=execFileSync('git',['show',`${tag}:src-tauri/tauri.conf.json`]);
+          if (`v${JSON.parse(config).version}`!==tag) throw Error('RELEASE_VERSION_MISMATCH');
+          appendFileSync(process.env.GITHUB_ENV,`RELEASE_TAG=${tag}\n`);
+          mkdirSync(process.env.PUBLICATION_DIR);
+          JS
+      - name: Herramienta de verificación
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Descargar los paquetes y el catálogo publicados
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --dir "$PUBLICATION_DIR" \
+            --pattern 'hub-catalog.json*' --pattern '*_linux-x86_64.tar.gz' \
+            --pattern '*_amd64.AppImage' --pattern '*_amd64.deb' --pattern '*-1.x86_64.rpm'
+          base64 -d docs/architecture/api/clave-del-hub.pub > "$PUBLICATION_DIR/clave.pub"
+      # Se parte de lo que se publicó y no de lo que haya ahora: la firma dice que el
+      # catálogo es nuestro, y el catálogo, qué paquetes son.
+      - name: Comprobar lo publicado y renovar el catálogo
+        run: |
+          cd "$PUBLICATION_DIR"
+          base64 -d hub-catalog.json.sig > hub-catalog.json.minisig
+          minisign -Vq -p clave.pub -m hub-catalog.json -x hub-catalog.json.minisig
+          rm hub-catalog.json.sig hub-catalog.json.minisig
+          node ../scripts/renovar-catalogo-hub.mjs . "${RELEASE_TAG#v}"
+          for f in *.minisig; do
+            minisign -Vq -p clave.pub -m "${f%.minisig}" -x "$f"
+          done
+      - name: Firmar el catálogo
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/tauri.mjs signer sign -p '' "$PUBLICATION_DIR/hub-catalog.json"
+      - name: Verificar la firma antes de publicar
+        run: |
+          cd "$PUBLICATION_DIR"
+          base64 -d hub-catalog.json.sig > hub-catalog.json.minisig
+          minisign -Vq -p clave.pub -m hub-catalog.json -x hub-catalog.json.minisig
+      - name: Publicar únicamente los metadatos comprobados
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" "$PUBLICATION_DIR/hub-catalog.json" "$PUBLICATION_DIR/hub-catalog.json.sig" --clobber

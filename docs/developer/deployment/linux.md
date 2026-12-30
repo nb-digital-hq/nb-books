@@ -43,6 +43,16 @@ ahorrado una parte, no el grueso.
 más nuevo. Conviene comprobarlo de vez en cuando en lugar de dejar la variable puesta para siempre sin
 preguntarse por qué está.
 
+**Los paquetes que se publican no salen de aquí**, sino de `pnpm empaquetar:publicacion`, que hace lo mismo dentro
+de un Ubuntu 22.04 (necesita podman) y no pide `NO_STRIP`. Lo compilado en una distribución de actualización
+continua exige su glibc: los paquetes de la 1.1.0 pedían la 2.43 y no arrancaban en Ubuntu 24.04 (2.39) ni en
+Debian 13 (2.41). Compilado en la distribución más antigua que se soporta, corre en todas las posteriores.
+`pnpm procedencia` comprueba los dos binarios y se detiene si alguno pide más que la 2.35.
+
+La AppImage tampoco puede llevar su propia `libwayland-client`: la de Ubuntu 22.04 choca con el Mesa de un sistema
+nuevo y la ventana abre en blanco. El empaquetador de Tauri la deja fuera desde la 2.12, y `empaquetar-linux.mjs` se
+detiene si vuelve a aparecer.
+
 ### 1.2 Instalar desde el código: el programa fuera de la carpeta de datos
 
 `pnpm instalar:local` (`just install-local`), después de `NO_STRIP=1 pnpm empaquetar:linux`, extrae el `.tar.gz` en
@@ -117,7 +127,7 @@ node scripts/preparar-gstreamer.mjs # dice las dos variables GSTREAMER_*_DIR
 GSTREAMER_PLUGINS_DIR=... GSTREAMER_HELPERS_DIR=... NO_STRIP=1 pnpm tauri build
 ```
 
-Comprobado: con solo esos dieciocho en la ruta de complementos, GStreamer reproduce un Ogg Opus de principio a fin,
+Comprobado: con solo los de esa lista en la ruta de complementos, GStreamer reproduce un Ogg Opus de principio a fin,
 y sin el de Opus dice que falta el decodificador. El AppImage pesa 130,1 MB.
 
 ### 2.2 Lo que la ventana puede leer del disco

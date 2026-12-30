@@ -9,7 +9,7 @@ type: software
 authors:
   - name: "NB Digital"
   - name: "The NB Books Authors"
-version: "1.1.0"
+version: "1.1.1"
 license: Apache-2.0
 repository-code: "https://github.com/nb-digital-hq/nb-books"
 keywords:

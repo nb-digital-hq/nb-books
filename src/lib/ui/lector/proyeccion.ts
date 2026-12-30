@@ -302,6 +302,20 @@ export function marcadoresDelCapitulo(entradas: readonly OutlineEntry[], href: s
 }
 
 /**
+ * Si esta página fija tiene un marcador. Una página no tiene párrafo donde poner la
+ * cinta: se señala entera, en su canto.
+ */
+export function paginaMarcada(entradas: readonly OutlineEntry[], pagina: number | null): boolean {
+  return (
+    pagina !== null &&
+    entradas.some(
+      ({ annotation, lost }) =>
+        !lost && annotation.kind === 'bookmark' && annotation.target.locations.position === pagina
+    )
+  );
+}
+
+/**
  * Los trazos libres de un capítulo, con su geometría ya interpretada.
  *
  * Se anclan como los marcadores —por el bloque que los contiene— porque la tinta

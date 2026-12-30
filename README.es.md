@@ -139,6 +139,8 @@ firma Ed25519 `SHA256SUMS.sig` (ver [publicaciones](docs/developer/deployment/re
 | Arch y cualquier otra distribución | `.tar.gz` (usa el WebKitGTK del sistema) |
 | Portátil, sin instalación | AppImage |
 
+Hace falta Ubuntu 22.04, Debian 12, Linux Mint 21 o una distribución igual de reciente (glibc 2.35).
+
 Linux es la plataforma verificada. Windows (`-setup.exe` o `.msi`; `-avx2` para procesadores con AVX2, `-cuda` para
 tarjetas NVIDIA) y macOS en Apple Silicon (`.dmg`; `-metal` para aceleración por GPU) se publican **sin probar en
 equipo real**. No llevan firma de Apple ni de Microsoft: macOS pide autorizar la aplicación la primera vez y Windows

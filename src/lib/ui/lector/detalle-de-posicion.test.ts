@@ -14,8 +14,8 @@ const capitulo: DatosDePosicion = {
 
 describe('la línea de posición de la barra inferior', () => {
   it('se traduce con los mismos datos al cambiar de idioma, sin reabrir el libro', () => {
-    expect(detalleDePosicion(capitulo, es.lector, sinRitmo)).toBe('Capítulo 34 de 516');
-    expect(detalleDePosicion(capitulo, en.lector, sinRitmo)).toBe('Chapter 34 of 516');
+    expect(detalleDePosicion(capitulo, es.lector, sinRitmo)).toBe('Sección 34 de 516');
+    expect(detalleDePosicion(capitulo, en.lector, sinRitmo)).toBe('Section 34 of 516');
   });
 
   it('prefiere la página al capítulo y añade lo que queda', () => {

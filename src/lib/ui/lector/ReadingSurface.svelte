@@ -37,7 +37,7 @@
   import { parrafoDe, seLee } from './anclaje';
   import { estirar, LETRA } from './capaDeTexto';
   import { type Hueco, HuecoEnElTexto } from './hueco';
-  import { CITA_MINIMA, LARGO_DE_ANTES, type Bloque } from './estado';
+  import { CITA_MINIMA, citaDesde, LARGO_DE_ANTES, type Bloque } from './estado';
   import type { Composicion } from './libro';
   import { KIT_POR_DEFECTO, filtroDe, modoPorNombre, partirBionica, seAnima } from './modos';
   import {
@@ -139,6 +139,8 @@
      * pinta como rango y un punto señala el bloque que lo contiene.
      */
     puntos?: readonly Punto[];
+    /** Si la página, de las que son una imagen, lleva un marcador. */
+    marcada?: boolean;
     /**
      * Trazos libres, anclados como los puntos: por el bloque que los contiene.
      *
@@ -190,6 +192,7 @@
     zoom = 1,
     anotaciones = [],
     puntos = [],
+    marcada = false,
     tinta = [],
     dibujando = false,
     alDibujar,
@@ -269,12 +272,18 @@
     const limite = contenedor.scrollHeight - contenedor.clientHeight;
     if (direccion === 1 && actual >= limite - 1) return false;
     if (direccion === -1 && actual <= 1) return false;
+    // Con la ventana tapada el sistema no pinta, y lo animado no llega a moverse:
+    // desde el teléfono parecía que pasar página no hacía nada.
+    const mover = (behavior: ScrollBehavior) =>
+      contenedor?.scrollBy({ top: contenedor.clientHeight * 0.8 * direccion, behavior });
     const reducido = esMovimientoReducido();
     dejarElViaje();
-    contenedor.scrollBy({
-      top: contenedor.clientHeight * 0.8 * direccion,
-      behavior: reducido ? 'auto' : 'smooth'
-    });
+    mover(reducido ? 'auto' : 'smooth');
+    if (!reducido) {
+      setTimeout(() => {
+        if (contenedor?.scrollTop === actual) mover('auto');
+      }, 250);
+    }
     return true;
   }
 
@@ -518,12 +527,28 @@
       contenedor.scrollTop = 0;
       contenedor.scrollLeft = 0;
     }
-    // En paginado la vista tiene que caer en el borde de una página, no a mitad.
-    if (paginado && contenedor.clientWidth > 0) {
-      const ancho = contenedor.clientWidth;
-      contenedor.scrollLeft = Math.floor(contenedor.scrollLeft / ancho) * ancho;
-    }
+    if (paginado) alBordeDeLaPagina();
     apuntarLoLeido(destino);
+  }
+
+  /** En paginado la vista tiene que caer en el borde de una página, no a mitad. */
+  function alBordeDeLaPagina(): void {
+    if (!contenedor || contenedor.clientWidth <= 0) return;
+    const ancho = contenedor.clientWidth;
+    contenedor.scrollLeft = Math.floor((contenedor.scrollLeft + 1) / ancho) * ancho;
+  }
+
+  /** Lleva la vista a una parte del trozo, de 0 a 1: con 1, a su última página. */
+  export function situarEn(fraccion: number): void {
+    if (!contenedor) return;
+    dejarElViaje();
+    if (composicion?.paginado) {
+      contenedor.scrollLeft = fraccion * contenedor.scrollWidth;
+      alBordeDeLaPagina();
+    } else {
+      contenedor.scrollTop = fraccion * contenedor.scrollHeight;
+    }
+    esperarElReposo();
   }
 
   /**
@@ -560,14 +585,26 @@
     return previo.toString().slice(-LARGO_DE_ANTES);
   }
 
+  /** El texto de un bloque y el de los que le siguen, en el orden del capítulo. */
+  function* textosDesde(bloque: HTMLElement): Generator<string> {
+    yield bloque.textContent ?? '';
+    for (const otro of lienzo?.querySelectorAll<HTMLElement>(ANCLABLES) ?? []) {
+      const sigue = bloque.compareDocumentPosition(otro) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (sigue && !bloque.contains(otro) && !otro.querySelector(ANCLABLES)) {
+        yield otro.textContent ?? '';
+      }
+    }
+  }
+
   /** Por dónde se lee: el texto de su bloque y lo que lleva delante. */
   export function citaActual(): { cita: string; antes: string; alFinal: boolean } | null {
     const alFinal = llegoAlFinal();
     const bloque = (alFinal ? ultimoBloque() : null) ?? loLeido() ?? primerBloqueVisible();
-    const cita = bloque?.textContent?.trim() ?? '';
+    if (!bloque) return null;
+    const cita = citaDesde(textosDesde(bloque));
     // Una cita vacía no se puede anclar, y una demasiado corta aparece en
     // media obra: el runtime la rechazaría o la anclaría en otro sitio.
-    if (!bloque || cita.length < CITA_MINIMA) return null;
+    if (cita.length < CITA_MINIMA) return null;
     return { cita, antes: antesDe((r) => r.setEndBefore(bloque)), alFinal };
   }
 
@@ -1866,6 +1903,9 @@
       style:--nb-zoom={zoom}
     >
       <img src={rutaDeImagen(contenido.path)} alt={etiquetas.pagina} />
+      {#if marcada}
+        <span class="nb-cinta" aria-hidden="true"></span>
+      {/if}
       {@render dicho()}
       {#if marcasMedidas.length > 0}
         <div class="nb-capa-marcas" aria-hidden="true">
@@ -2367,6 +2407,26 @@
   .nb-pagina[style*='--nb-zoom'] {
     width: calc(100% * var(--nb-zoom, 1));
     max-width: none;
+  }
+
+  /* La cinta de una página marcada, asomando por arriba como en papel. */
+  .nb-cinta {
+    position: absolute;
+    inset: 0 4% auto auto;
+    z-index: 1;
+    width: clamp(14px, 2.4%, 26px);
+    aspect-ratio: 5 / 9;
+    background: var(--m3c-primary);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+    pointer-events: none;
+  }
+
+  /*
+   * Una página que es una imagen llena el ancho, y el papel del libro solo asomaba bajo
+   * la barra de desplazamiento: una franja clara junto a un cómic oscuro.
+   */
+  .nb-superficie:has(> .nb-pagina) {
+    background: var(--m3c-surface);
   }
 
   .nb-pagina img {

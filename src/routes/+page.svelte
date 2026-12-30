@@ -680,6 +680,32 @@
     division = alternarFoco(division);
   }
 
+  /** Lo que la carcasa hace cuando un lector cambia de modo o de panel. */
+  function cambiarModo(
+    suya: Mitad,
+    lector: ReaderView | undefined,
+    modo: { inmersivo: boolean; panel: PanelDelLector | null }
+  ) {
+    inmersivo = modo.inmersivo;
+    suya.panel = modo.panel;
+    // También al abrir la voz, que es donde está preparar el capítulo: si no, preparaba
+    // el de la última vez que se abrió Estudiar con IA.
+    if (modo.panel === 'estudio' || modo.panel === 'voz') {
+      void lector?.paraEstudiar().then((v) => (suya.paraEstudiar = v));
+    }
+    // Al cerrar el panel se olvida a quién se había señalado: si no, volver a pulsar la
+    // misma marca no cambiaría el valor y no movería nada.
+    if (modo.panel !== 'anotaciones') suya.senalada = null;
+  }
+
+  function consultar(suya: Mitad, nueva: EstadoDeConsulta) {
+    suya.consulta = nueva;
+    if (nueva.cargando) suya.palabraPedida = null;
+    // Una consulta con respuesta deja la palabra apuntada en el vocabulario: se relee
+    // para que Estudio no enseñe una cuenta vieja.
+    else if (nueva.resultado && nueva.resultado.entries.length > 0) void refrescarVocabulario();
+  }
+
   function alternarLaDivision() {
     if (!division.activa && !cabeDividir) return;
     division = alternarDivision(division);
@@ -687,11 +713,56 @@
     // mientras no se ve es progreso que nadie está moviendo.
     if (!division.activa && sesionSecundaria) {
       const abierto = sesionSecundaria.fileId;
+      if (audioEnLaSecundaria) reproductor?.parar();
       sesionSecundaria = null;
+      segunda = mitadVacia();
       void closeDocument(abierto).catch(avisarDeFallo);
     }
   }
-  let panelDelLector = $state<PanelDelLector | null>(null);
+  /**
+   * Lo que un lector y sus paneles comparten. Vive aquí porque los paneles son una zona
+   * de la carcasa y el lector es otra. Hay uno por mitad de la vista dividida: con uno
+   * solo, los paneles de la derecha se abrían con el libro de la izquierda, o ni eso.
+   */
+  interface Mitad {
+    /** El panel abierto. Lo decide el lector; aquí solo se refleja. */
+    panel: PanelDelLector | null;
+    /** A dónde se le pide que vaya. */
+    objetivo: Locator | null;
+    /** Las anotaciones de su documento, en orden de lectura. */
+    anotaciones: OutlineEntry[];
+    /**
+     * Las marcas que el runtime colocó y la página no pudo pintar, que **no es lo mismo
+     * que una perdida**: callarlo haría que "no la veo" y "no existe" se parecieran.
+     */
+    sinPintar: Set<string>;
+    sinSoporteDeMarcas: boolean;
+    /** Anotación señalada en la página, para abrir el panel justo en ella. */
+    senalada: string | null;
+    /** Lo que el panel de consulta enseña. `null` si no se ha consultado nada. */
+    consulta: EstadoDeConsulta | null;
+    /**
+     * Palabra que el panel pide consultar. Se vacía en cuanto el lector la consulta: si
+     * no, volver a elegir la misma no cambiaría el valor y no pasaría nada.
+     */
+    palabraPedida: string | null;
+    /** Dónde se estaba y qué había seleccionado al abrir el panel de estudio o de voz. */
+    paraEstudiar: Awaited<ReturnType<ReaderView['paraEstudiar']>> | null;
+  }
+
+  const mitadVacia = (): Mitad => ({
+    panel: null,
+    objetivo: null,
+    anotaciones: [],
+    sinPintar: new Set(),
+    sinSoporteDeMarcas: false,
+    senalada: null,
+    consulta: null,
+    palabraPedida: null,
+    paraEstudiar: null
+  });
+  let primera = $state(mitadVacia());
+  let segunda = $state(mitadVacia());
   /**
    * El lector principal, para poder pedirle que cierre su panel.
    *
@@ -700,6 +771,14 @@
    * y su botón de la barra marcado como abierto.
    */
   let lectorPrincipal = $state<ReaderView | undefined>();
+  let lectorSecundario = $state<ReaderView | undefined>();
+  /** De quién son los paneles y la voz ahora: de la mitad que tiene el foco. */
+  const enLaSecundaria = $derived(
+    division.activa && division.foco === 'secundaria' && sesionSecundaria !== null
+  );
+  const mitad = $derived(enLaSecundaria ? segunda : primera);
+  const sesionEnFoco = $derived(enLaSecundaria ? sesionSecundaria : sesion);
+  const lectorEnFoco = $derived(enLaSecundaria ? lectorSecundario : lectorPrincipal);
   let mostrarSolicitudHub = $state(false);
   let ubicacionActual = $state<Locator | null>(null);
   /**
@@ -707,9 +786,11 @@
    * al cambiar, a propósito: es de donde parte el lector al montarse. Lo que avisa es
    * `ubicacionActual`, que se mueve con ella.
    */
+  let ubicacionSecundaria = $state<Locator | null>(null);
   const dondeVa = $derived.by(() => {
     void ubicacionActual;
-    return sesion ? (ultimaPosicion.get(sesion.fileId) ?? null) : null;
+    void ubicacionSecundaria;
+    return sesionEnFoco ? (ultimaPosicion.get(sesionEnFoco.fileId) ?? null) : null;
   });
   let resumenPosicion = $state<{
     capitulo: string | null;
@@ -730,8 +811,6 @@
    * ofrece estudiar: la IA es opcional y no se anuncia.
    */
   let hayIaParaEstudiar = $state(false);
-  /** Dónde se estaba y qué había seleccionado al abrir el panel de estudio. */
-  let paraEstudiar = $state<Awaited<ReturnType<ReaderView['paraEstudiar']>> | null>(null);
 
   let narradorInstancia = $state<typeof tipoNarrador | null>(null);
 
@@ -741,6 +820,9 @@
    * Mueve el lector al fragmento que suena, y para la narración en vivo al empezar.
    */
   let reproductor = $state<ReproductorDePreparado | null>(null);
+  /** Si lo preparado que suena es del libro de la segunda mitad. */
+  let audioEnLaSecundaria = $state(false);
+  let pistaVista: ReproductorDePreparado['preparado'] = null;
 
   /** Con qué se lee en voz alta, según las preferencias. */
   const conQueLeer = () => ({
@@ -771,10 +853,16 @@
     }
     if (!reproductor) {
       const { ReproductorDePreparado: Ctor } = await cargarReproductor();
-      reproductor = new Ctor(
-        (locator) => (objetivo = locator),
-        () => narradorInstancia?.parar()
+      const nuevo = new Ctor(
+        (locator) => ((audioEnLaSecundaria ? segunda : primera).objetivo = locator),
+        () => {
+          narradorInstancia?.parar();
+          // Un audio es de la mitad en la que se empezó, y seguir tras una pausa no lo cambia.
+          if (nuevo.preparado !== pistaVista) audioEnLaSecundaria = enLaSecundaria;
+          pistaVista = nuevo.preparado;
+        }
       );
+      reproductor = nuevo;
     }
     return { narrador: narradorInstancia, reproductor };
   }
@@ -796,45 +884,6 @@
     if (sesion?.fileId) void refrescarIaParaEstudiar();
   });
   let inmersivo = $state(false);
-  let objetivo = $state<Locator | null>(null);
-  /**
-   * Anotaciones del documento abierto, en orden de lectura.
-   *
-   * Vive aquí y no dentro del panel porque el panel es una zona de la carcasa y
-   * el lector es otra: quien anota es el lector, y quien lo pinta es el panel.
-   * Con la lista en medio, anotar la refresca sin que ninguno de los dos tenga
-   * que saber del otro.
-   */
-  let anotaciones = $state<OutlineEntry[]>([]);
-
-  /*
-   * Qué se pudo marcar sobre el texto y qué no.
-   *
-   * Vive aquí y no dentro del lector porque quien lo enseña es el panel de
-   * anotaciones, que es de la carcasa. Una marca que el runtime colocó y que la
-   * página no pudo pintar **no es lo mismo que una perdida**, y callarla haría
-   * que "no la veo en el libro" y "no existe" se parecieran demasiado.
-   */
-  let sinPintar = $state<Set<string>>(new Set());
-  let sinSoporteDeMarcas = $state(false);
-  /** Anotación señalada en la página, para abrir el panel justo en ella. */
-  let anotacionSenalada = $state<string | null>(null);
-  /**
-   * Lo que el panel de consulta enseña.
-   *
-   * Vive aquí por el mismo motivo que las anotaciones: consultar es del lector,
-   * pintarlo es del panel, y el panel lo monta la carcasa. `null` mientras no se
-   * ha consultado nada.
-   */
-  let consulta = $state<EstadoDeConsulta | null>(null);
-  /**
-   * Palabra que el panel pide consultar.
-   *
-   * Se pone a nulo en cuanto el lector avisa de que ya está consultando esa: sin
-   * eso, volver a elegir la misma palabra no cambiaría el valor y el efecto no
-   * se dispararía.
-   */
-  let palabraPedida = $state<string | null>(null);
 
   // Estudio: vocabulario conservado y sincronizado.
   let vocabulario = $state<VocabularyItem[]>([]);
@@ -1216,7 +1265,7 @@
               if (sesion) return;
               Lector = modulo.default;
               sesion = abierta;
-              objetivo = null;
+              primera.objetivo = null;
               destino = 'lector';
               void ofrecerElTelefono(abierta);
             })
@@ -1813,6 +1862,8 @@
       // abrir dos textos y no un procedimiento.
       if (division.activa && sesion) {
         sesionSecundaria = await openDocument(item.fileId);
+        segunda = mitadVacia();
+        void refrescarAnotaciones();
         division = abrirEnSecundaria(division, item.fileId);
       } else {
         sesion = await openDocument(item.fileId);
@@ -1820,7 +1871,7 @@
         // después de saltar a un resultado de búsqueda le aplicaba al nuevo la
         // posición del anterior: un PDF se abría en la página 11 con el rótulo
         // "Sección 6" del libro de antes.
-        objetivo = null;
+        primera.objetivo = null;
         void ofrecerElTelefono(sesion);
       }
       destino = 'lector';
@@ -1845,7 +1896,7 @@
         texto: T.avisos.irAhi,
         // El aviso puede seguir a la vista con otro libro ya abierto.
         hacer: () => {
-          if (sesion?.fileId === abierta.fileId) objetivo = otra.locator;
+          if (sesion?.fileId === abierta.fileId) primera.objetivo = otra.locator;
         }
       }
     );
@@ -1885,12 +1936,11 @@
    * local sería una segunda verdad sobre dónde está cada cosa.
    */
   async function refrescarAnotaciones() {
-    if (!sesion) {
-      anotaciones = [];
-      return;
-    }
     try {
-      anotaciones = await annotationOutline(sesion.fileId);
+      primera.anotaciones = sesion ? await annotationOutline(sesion.fileId) : [];
+      segunda.anotaciones = sesionSecundaria
+        ? await annotationOutline(sesionSecundaria.fileId)
+        : [];
     } catch (e) {
       avisarDeFallo(e);
     }
@@ -1973,14 +2023,15 @@
     if (alcance === 'anotaciones' || alcance === 'biblioteca') {
       notaAbierta = null;
       retroenlaces = [];
-      anotaciones = [];
+      primera.anotaciones = [];
+      segunda.anotaciones = [];
       anotacionesDeLaBiblioteca = [];
       void refrescarNotas();
       void refrescarTableros();
     }
     if (alcance === 'biblioteca') {
       sesion = null;
-      objetivo = null;
+      primera.objetivo = null;
       enfocada = null;
       vocabulario = [];
       revisionDeRaices = null;
@@ -2046,7 +2097,7 @@
     void cargarLector();
     try {
       sesion = await openDocument(anotacion.fileId);
-      objetivo = anotacion.annotation.target;
+      primera.objetivo = anotacion.annotation.target;
       destino = 'lector';
     } catch (e) {
       avisarDeFallo(e);
@@ -2082,7 +2133,7 @@
     void cargarLector();
     try {
       sesion = await openDocument(fileId);
-      objetivo = locator ?? null;
+      primera.objetivo = locator ?? null;
       destino = 'lector';
     } catch (e) {
       avisarDeFallo(e);
@@ -2102,7 +2153,7 @@
     void cargarLector();
     try {
       sesion = await openDocument(palabra.fileId);
-      objetivo = palabra.entry.locator;
+      primera.objetivo = palabra.entry.locator;
       destino = 'lector';
     } catch (e) {
       avisarDeFallo(e);
@@ -2114,7 +2165,7 @@
     void cargarLector();
     try {
       sesion = await openDocument(fileId);
-      objetivo = locator;
+      primera.objetivo = locator;
       destino = 'lector';
     } catch (e) {
       avisarDeFallo(e);
@@ -2413,12 +2464,12 @@
    * quien guarda un archivo lo va a buscar después por su nombre.
    */
   async function exportarAnotaciones(formato?: 'markdown' | 'text') {
-    if (!sesion) return;
+    if (!sesionEnFoco) return;
     const extension = formato === 'markdown' ? 'md' : formato === 'text' ? 'txt' : 'json';
     try {
       const guardado = await guardarAnotaciones(
-        sesion.editionId,
-        `${sesion.title}.anotaciones.${extension}`,
+        sesionEnFoco.editionId,
+        `${sesionEnFoco.title}.anotaciones.${extension}`,
         T.anotaciones.exportar,
         formato,
         idiomaActual()
@@ -2705,7 +2756,7 @@
   $effect(() => {
     const abierto = sesion?.fileId;
     if (!abierto || !sesion) {
-      anotaciones = [];
+      primera.anotaciones = [];
       ubicacionActual = null;
       resumenPosicion = null;
       return;
@@ -2731,10 +2782,8 @@
     ubicacionActual = null;
     resumenPosicion = null;
     sesion = null;
-    objetivo = null;
-    panelDelLector = null;
+    primera = mitadVacia();
     inmersivo = false;
-    anotaciones = [];
     destino = destinoTrasCerrar(destino === 'buscar' ? destinoAntesDeBuscar : destino);
     // Cerrar no es opcional: es lo que vacía el progreso pendiente, y sin ello
     // el usuario vuelve unos segundos más atrás de donde lo dejó. Lo que eso
@@ -3209,9 +3258,9 @@
               {sesion}
               conBarraInferior={Boolean(sesion)}
               {composicion}
-              {objetivo}
-              sonandoEn={reproductor?.sonandoEn ?? null}
-              audio={reproductor}
+              objetivo={primera.objetivo}
+              sonandoEn={audioEnLaSecundaria ? null : (reproductor?.sonandoEn ?? null)}
+              audio={audioEnLaSecundaria ? null : reproductor}
               escenario={texto('narrator_stage', '')}
               alCambiarEscenario={(valor) => void guardarPreferencia('narrator_stage', valor)}
               desde={ultimaPosicion.get(sesion.fileId) ?? null}
@@ -3233,46 +3282,22 @@
               alCambiarMitad={cambiarDeMitad}
               alComponer={(campo, valor) => void cambiarComposicion(campo, valor)}
               alRepartir={(pasos) => (division = repartir(division, pasos))}
-              alCambiarModo={(modo) => {
-                inmersivo = modo.inmersivo;
-                panelDelLector = modo.panel;
-                // **También al abrir la voz**, que es donde está preparar el capítulo.
-                // Antes solo se tomaba al abrir Estudiar con IA, así que
-                // preparar el capítulo no aparecía sin haber abierto antes el otro
-                // panel, y si se había abierto, preparaba el capítulo de entonces.
-                if (modo.panel === 'estudio' || modo.panel === 'voz') {
-                  void lectorPrincipal?.paraEstudiar().then((v) => (paraEstudiar = v));
-                }
-                // Al cerrar el panel se olvida a quién se había señalado. Sin
-                // esto, volver a pulsar la misma marca no movería nada: el valor
-                // no habría cambiado, y lo que mueve el cursor es el cambio.
-                if (modo.panel !== 'anotaciones') anotacionSenalada = null;
-              }}
-              {anotaciones}
+              alCambiarModo={(modo) => cambiarModo(primera, lectorPrincipal, modo)}
+              anotaciones={primera.anotaciones}
               alColocarMarcas={(informe) => {
-                sinSoporteDeMarcas = !informe.soportado;
-                sinPintar = new Set(informe.sinColocar);
+                primera.sinSoporteDeMarcas = !informe.soportado;
+                primera.sinPintar = new Set(informe.sinColocar);
               }}
               alSenalarMarca={(id) => {
                 // Señalar una marca abre el panel **en esa anotación**: quien
                 // pulsa un resaltado pregunta por ese, no por los cuarenta.
-                anotacionSenalada = id;
+                primera.senalada = id;
                 lectorPrincipal?.abrirPanel('anotaciones');
               }}
               alAnotar={() => void refrescarAnotaciones()}
-              alConsultar={(nueva) => {
-                consulta = nueva;
-                if (nueva.cargando) palabraPedida = null;
-                // Una consulta con respuesta deja la palabra apuntada en el
-                // vocabulario. Se relee para que Estudio no enseñe una cuenta
-                // vieja: el runtime ya escribió, y la vista lo ignoraba hasta el
-                // siguiente arranque.
-                else if (nueva.resultado && nueva.resultado.entries.length > 0) {
-                  void refrescarVocabulario();
-                }
-              }}
-              {palabraPedida}
-              seleccionConsultada={consulta?.seleccion ?? ''}
+              alConsultar={(nueva) => consultar(primera, nueva)}
+              palabraPedida={primera.palabraPedida}
+              seleccionConsultada={primera.consulta?.seleccion ?? ''}
             />
           </div>
           {#if division.activa}
@@ -3283,11 +3308,35 @@
             >
               {#if sesionSecundaria}
                 <Lector
+                  bind:this={lectorSecundario}
                   sesion={sesionSecundaria}
+                  objetivo={segunda.objetivo}
+                  sonandoEn={audioEnLaSecundaria ? (reproductor?.sonandoEn ?? null) : null}
+                  audio={audioEnLaSecundaria ? reproductor : null}
                   desde={ultimaPosicion.get(sesionSecundaria.fileId) ?? null}
                   alMoverse={(l) => {
-                    if (sesionSecundaria) ultimaPosicion.set(sesionSecundaria.fileId, l);
+                    if (!sesionSecundaria) return;
+                    ultimaPosicion.set(sesionSecundaria.fileId, l);
+                    ubicacionSecundaria = l;
                   }}
+                  hayIa={hayIaParaEstudiar}
+                  alComponer={(campo, valor) => void cambiarComposicion(campo, valor)}
+                  alCambiarModo={(modo) => cambiarModo(segunda, lectorSecundario, modo)}
+                  anotaciones={segunda.anotaciones}
+                  alColocarMarcas={(informe) => {
+                    segunda.sinSoporteDeMarcas = !informe.soportado;
+                    segunda.sinPintar = new Set(informe.sinColocar);
+                  }}
+                  alSenalarMarca={(id) => {
+                    // Señalar una marca abre el panel **en esa anotación**: quien
+                    // pulsa un resaltado pregunta por ese, no por los cuarenta.
+                    segunda.senalada = id;
+                    lectorSecundario?.abrirPanel('anotaciones');
+                  }}
+                  alAnotar={() => void refrescarAnotaciones()}
+                  alConsultar={(nueva) => consultar(segunda, nueva)}
+                  palabraPedida={segunda.palabraPedida}
+                  seleccionConsultada={segunda.consulta?.seleccion ?? ''}
                   {composicion}
                   {cabeDividir}
                   dividido
@@ -3675,14 +3724,14 @@
   {/snippet}
 
   {#snippet paneles()}
-    {#if destino === 'lector' && sesion && panelDelLector === 'indice'}
+    {#if destino === 'lector' && sesionEnFoco && mitad.panel === 'indice'}
       <!--
         Los paneles con los que se lee -índice, anotaciones, consulta, voz,
         búsqueda y estudio- se acoplan y estrechan la columna cuando hay sitio:
         superpuestos tapaban el texto que se estaba leyendo. Los de ajustar
         -modo y ajustes del libro- siguen siendo momentáneos.
       -->
-      <Panel titulo={T.paneles.indice} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+      <Panel titulo={T.paneles.indice} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarPanelesDelLector() then P}
           <!--
             El mapa del libro va arriba del índice: es la misma pregunta, "dónde
@@ -3690,55 +3739,56 @@
             miran dónde se está **ahora**, no dónde se estaba al abrir el libro.
           -->
           <P.MapaDelLibro
-            entradas={sesion.navigation.entries}
-            {anotaciones}
-            actual={dondeVa ?? sesion.locator}
-            alSaltar={(locator) => (objetivo = locator)}
+            entradas={sesionEnFoco.navigation.entries}
+            anotaciones={mitad.anotaciones}
+            actual={dondeVa ?? sesionEnFoco.locator}
+            alSaltar={(locator) => (mitad.objetivo = locator)}
           />
           <P.OutlinePanel
-            entradas={sesion.navigation.entries}
-            actual={dondeVa ?? sesion.locator}
-            alSaltar={(locator) => (objetivo = locator)}
+            entradas={sesionEnFoco.navigation.entries}
+            recursos={sesionEnFoco.navigation.resources}
+            actual={dondeVa ?? sesionEnFoco.locator}
+            alSaltar={(locator) => (mitad.objetivo = locator)}
           />
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'mundo'}
-      <Panel titulo={T.paneles.mundo} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'mundo'}
+      <Panel titulo={T.paneles.mundo} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarPanelesDelLector() then P}
-          {#key sesion.fileId}
+          {#key sesionEnFoco.fileId}
             <P.MundoDelLibro
-              fileId={sesion.fileId}
-              posicion={(dondeVa ?? sesion.locator).locations.totalProgression ?? 0}
-              alSaltar={(locator) => (objetivo = locator)}
+              fileId={sesionEnFoco.fileId}
+              posicion={(dondeVa ?? sesionEnFoco.locator).locations.totalProgression ?? 0}
+              alSaltar={(locator) => (mitad.objetivo = locator)}
             />
           {/key}
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'anotaciones'}
-      <Panel titulo={T.paneles.anotaciones} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'anotaciones'}
+      <Panel titulo={T.paneles.anotaciones} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarPanelesDelLector() then P}
           <P.AnnotationsPanel
-            entradas={anotaciones}
-            {sinPintar}
-            {sinSoporteDeMarcas}
-            destacada={anotacionSenalada}
-            alSaltar={(locator) => (objetivo = locator)}
+            entradas={mitad.anotaciones}
+            sinPintar={mitad.sinPintar}
+            sinSoporteDeMarcas={mitad.sinSoporteDeMarcas}
+            destacada={mitad.senalada}
+            alSaltar={(locator) => (mitad.objetivo = locator)}
             alEditar={(id, cuerpo) => void editarAnotacion(id, cuerpo)}
             alBorrar={(id) => void borrarAnotacion(id)}
             alExportar={(formato) => void exportarAnotaciones(formato)}
           />
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'consulta'}
-      <Panel titulo={T.paneles.consulta} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'consulta'}
+      <Panel titulo={T.paneles.consulta} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarPanelesDelLector() then P}
           <P.LookupPanel
-            termino={consulta?.termino ?? ''}
-            seleccion={consulta?.seleccion ?? ''}
-            resultado={consulta?.resultado ?? null}
-            cargando={consulta?.cargando ?? false}
-            error={consulta?.error ?? null}
-            alElegirPalabra={(palabra) => (palabraPedida = palabra)}
+            termino={mitad.consulta?.termino ?? ''}
+            seleccion={mitad.consulta?.seleccion ?? ''}
+            resultado={mitad.consulta?.resultado ?? null}
+            cargando={mitad.consulta?.cargando ?? false}
+            error={mitad.consulta?.error ?? null}
+            alElegirPalabra={(palabra) => (mitad.palabraPedida = palabra)}
             alAbrirAjustes={() => {
               seccionDeAjustes = 'permisos';
               destino = 'ajustes';
@@ -3747,20 +3797,20 @@
           />
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'voz'}
-      <Panel titulo={T.paneles.voz} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'voz'}
+      <Panel titulo={T.paneles.voz} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await Promise.all( [cargarPanelesDelLector(), asegurarVoz()] ) then [P, { narrador: n, reproductor: rep }]}
-          {#if sesion.capabilities.synchronizedAudio}
+          {#if sesionEnFoco.capabilities.synchronizedAudio}
             <!--
               La narración del propio libro va primero, como la recomendada, y la
               voz sintética debajo, sin esconderla.
             -->
             <P.NarracionDelLibro
               reproductor={rep}
-              fileId={sesion.fileId}
-              entradas={sesion.navigation.entries}
-              desde={paraEstudiar?.locator ?? null}
-              alIr={(locator) => (objetivo = locator)}
+              fileId={sesionEnFoco.fileId}
+              entradas={sesionEnFoco.navigation.entries}
+              desde={mitad.paraEstudiar?.locator ?? null}
+              alIr={(locator) => (mitad.objetivo = locator)}
               alEmpezar={() => n.parar()}
             />
           {/if}
@@ -3771,7 +3821,7 @@
             narracion={n.estado}
             alAlternar={() => {
               rep.pausar();
-              if (lectorPrincipal) lectorPrincipal.narrar();
+              if (lectorEnFoco) lectorEnFoco.narrar();
               else n.alternar();
             }}
             alParar={() => n.parar()}
@@ -3791,7 +3841,7 @@
           />
           <P.AjustesDelNarrador
             guardado={texto('narrator_stage', '')}
-            paginasFijas={lectorPrincipal ? !lectorPrincipal.fluye() : false}
+            paginasFijas={lectorEnFoco ? !lectorEnFoco.fluye() : false}
             alCambiar={(valor: string) => void guardarPreferencia('narrator_stage', valor)}
           />
           <!--
@@ -3801,12 +3851,12 @@
             sistema no hay nada que preparar, y con la de un servicio prepararlo
             sería mandar el libro entero por la red sin que nadie lo haya pedido.
           -->
-          {#if ['neural', 'announcer'].includes(texto('voice_provider')) && paraEstudiar}
+          {#if ['neural', 'announcer'].includes(texto('voice_provider')) && mitad.paraEstudiar}
             <P.AudioPanel
-              editionId={sesion.editionId}
-              titulo={sesion.title ?? ''}
-              entradas={sesion.navigation.entries}
-              actual={paraEstudiar.locator}
+              editionId={sesionEnFoco.editionId}
+              titulo={sesionEnFoco.title ?? ''}
+              entradas={sesionEnFoco.navigation.entries}
+              actual={mitad.paraEstudiar.locator}
               voz={vozParaPreparar()}
               reproductor={rep}
               alAbrirPreparador={async () => {
@@ -3819,40 +3869,40 @@
           {/if}
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'buscar'}
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'buscar'}
       <!--
         Buscar dentro del libro abierto. El botón y Ctrl+F
         ponen el estado en `buscar`, pero aquí no había rama que lo pintara:
         se iluminaba el botón y no aparecía nada.
       -->
-      <Panel titulo={T.paneles.busqueda} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+      <Panel titulo={T.paneles.busqueda} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarMenus() then M}
           <M.SearchPanel
             alcanceInicial="document"
             alBuscar={(consulta, alcance) => search(consulta, alcance)}
             alBuscarPorSignificado={semanticSearch}
             documentoAbierto={{
-              editionId: sesion.editionId,
-              titulo: sesion.title ?? TITULOS.lector,
-              navegacion: sesion.navigation.entries
+              editionId: sesionEnFoco.editionId,
+              titulo: sesionEnFoco.title ?? TITULOS.lector,
+              navegacion: sesionEnFoco.navigation.entries
             }}
             estadoDeBusqueda={estadoDelIndice}
             alSaltar={(_fileId, locator) => {
-              objetivo = locator;
+              mitad.objetivo = locator;
             }}
           />
         {/await}
       </Panel>
-    {:else if destino === 'lector' && sesion && panelDelLector === 'estudio'}
-      <Panel titulo={T.paneles.estudio} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+    {:else if destino === 'lector' && sesionEnFoco && mitad.panel === 'estudio'}
+      <Panel titulo={T.paneles.estudio} alCerrar={() => lectorEnFoco?.cerrarPanel()}>
         {#await cargarPanelesDelLector() then P}
-          {#if paraEstudiar}
+          {#if mitad.paraEstudiar}
             <P.StudyPanel
-              editionId={sesion.editionId}
-              entradas={sesion.navigation.entries}
-              actual={paraEstudiar.locator}
-              seleccion={paraEstudiar.seleccion}
-              alSaltar={(locator) => (objetivo = locator)}
+              editionId={sesionEnFoco.editionId}
+              entradas={sesionEnFoco.navigation.entries}
+              actual={mitad.paraEstudiar.locator}
+              seleccion={mitad.paraEstudiar.seleccion}
+              alSaltar={(locator) => (mitad.objetivo = locator)}
               alAbrirAjustes={() => {
                 seccionDeAjustes = 'permisos';
                 destino = 'ajustes';
@@ -3861,11 +3911,11 @@
           {/if}
         {/await}
       </Panel>
-    {:else if destino === 'lector' && panelDelLector === 'modo-de-lectura'}
+    {:else if destino === 'lector' && mitad.panel === 'modo-de-lectura'}
       <Panel
         titulo={T.paneles.modoDeLectura}
         momentaneo
-        alCerrar={() => lectorPrincipal?.cerrarPanel()}
+        alCerrar={() => lectorEnFoco?.cerrarPanel()}
       >
         {#await cargarPanelesDelLector() then P}
           <P.ModePanel
@@ -3877,11 +3927,11 @@
           />
         {/await}
       </Panel>
-    {:else if destino === 'lector' && panelDelLector === 'ajustes-del-libro'}
+    {:else if destino === 'lector' && mitad.panel === 'ajustes-del-libro'}
       <Panel
         titulo={T.paneles.ajustesDelLibro}
         momentaneo
-        alCerrar={() => lectorPrincipal?.cerrarPanel()}
+        alCerrar={() => lectorEnFoco?.cerrarPanel()}
       >
         {#await cargarPanelesDelLector() then P}
           <P.BookPanel

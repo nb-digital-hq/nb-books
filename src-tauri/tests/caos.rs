@@ -288,7 +288,7 @@ mod motor_que_se_cae {
         }
 
         fn navigation(&self) -> NbResult<Navigation> {
-            Ok(Navigation { entries: vec![] })
+            Ok(Navigation::default())
         }
 
         fn locator_at(&self, _position: &NativePosition) -> NbResult<Locator> {

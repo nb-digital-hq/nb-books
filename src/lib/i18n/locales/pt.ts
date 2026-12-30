@@ -318,7 +318,6 @@ export const pt: Diccionario = {
     citando: 'Sobre',
     guardar: 'Guardar',
     cancelar: 'Cancelar',
-    capitulo: 'Capítulo',
     de: 'de',
     pagina: 'Página',
     seccion: 'Seção',

@@ -22,7 +22,7 @@
 //!
 //! Contrato: `docs/architecture/voice-services.md`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -318,6 +318,8 @@ pub struct Preparador {
     bus: EventBus,
     cancelado: AtomicBool,
     estado: Mutex<Estado>,
+    /// Los audiolibros con los capítulos ya comprobados en este arranque.
+    mirados: Mutex<HashSet<String>>,
     /// El sitio mínimo para audio; [`PISO_DE_AUDIO`] salvo en pruebas.
     piso: u64,
 }
@@ -355,6 +357,7 @@ impl Preparador {
             paths: paths.clone(),
             bus,
             cancelado: AtomicBool::new(false),
+            mirados: Mutex::default(),
             estado: Mutex::new(Estado {
                 cola: VecDeque::new(),
                 actual: None,
@@ -1002,8 +1005,15 @@ impl Preparador {
         let Some(mut libro) = super::escucha::abrir(&conn, &self.carpeta, seccion)? else {
             return Ok(None);
         };
-        if libro.chapters.is_empty() {
-            drop(conn);
+        drop(conn);
+        // Los guardados se vuelven a mirar una vez por arranque: hasta la 1.1.0, los
+        // capítulos que comparten archivo en el libro caían todos en su principio.
+        let mirado = !self
+            .mirados
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(seccion.to_owned());
+        if libro.chapters.is_empty() || !mirado {
             self.situar_capitulos(&mut libro);
         }
         Ok(Some(libro))
@@ -1020,6 +1030,9 @@ impl Preparador {
         let Ok(capitulos) = situados else {
             return;
         };
+        if capitulos == libro.chapters {
+            return;
+        }
         if let Err(fallo) =
             super::escucha::guardar_capitulos(&self.db, &libro.section_id, &capitulos)
         {

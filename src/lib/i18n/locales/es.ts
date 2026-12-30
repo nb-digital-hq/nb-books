@@ -329,7 +329,6 @@ export const es = {
     citando: 'Sobre',
     guardar: 'Guardar',
     cancelar: 'Cancelar',
-    capitulo: 'Capítulo',
     de: 'de',
     pagina: 'Página',
     seccion: 'Sección',

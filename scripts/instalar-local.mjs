@@ -16,7 +16,8 @@
  * instalación a medias no puede dejar al usuario sin aplicación. La anterior se
  * borra solo cuando la nueva ya está en su sitio.
  *
- * Uso: pnpm instalar:local   (después de `NO_STRIP=1 pnpm empaquetar:linux`)
+ * Uso: pnpm instalar:local [carpeta]   (después de `NO_STRIP=1 pnpm empaquetar:linux`)
+ * `[carpeta]` es otra con el `.tar.gz`, como la de `pnpm empaquetar:publicacion`.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -30,11 +31,11 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
-const carpetaDelPaquete = join(raiz, 'src-tauri/target/release/bundle/targz');
+const carpetaDelPaquete = resolve(process.argv[2] ?? join(raiz, 'src-tauri/target/release/bundle/targz'));
 const paquete = existsSync(carpetaDelPaquete)
   ? readdirSync(carpetaDelPaquete).find((n) => n.endsWith('.tar.gz'))
   : undefined;

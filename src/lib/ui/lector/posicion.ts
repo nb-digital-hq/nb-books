@@ -58,15 +58,41 @@ export function indicePlano(entradas: readonly NavigationEntry[]): NavigationEnt
   return salida;
 }
 
+/** En qué carácter de su archivo empieza un locator. */
+function desplazamiento(locator: Locator): number {
+  for (const fragmento of locator.locations.fragments ?? []) {
+    const dicho = /^#char=(\d+)$/.exec(fragmento);
+    if (dicho) return Number(dicho[1]);
+  }
+  return 0;
+}
+
+/** Si dos locators señalan el mismo sitio del documento. */
+export function mismoSitio(a: Locator, b: Locator): boolean {
+  return (
+    a.href === b.href &&
+    (a.locations.position ?? null) === (b.locations.position ?? null) &&
+    desplazamiento(a) === desplazamiento(b)
+  );
+}
+
 /**
  * Qué entrada de una lista plana es la de este locator, o -1.
  *
  * El recurso solo no basta: las páginas de un PDF y de un cómic comparten uno, y
  * buscar por él daba siempre la primera. Con eso, «siguiente» llevaba siempre a la
  * página dos y no se pasaba de ahí. Entre las del mismo recurso gana la última que
- * no empieza después de la posición; sin posiciones, la primera.
+ * no empieza después de la posición. En un libro pasa lo mismo cuando varios
+ * capítulos comparten archivo.
+ *
+ * Lo que va antes de la primera entrada de su archivo, o en un archivo que el índice
+ * no nombra, es la continuación de lo anterior en el orden de lectura (`recursos`).
  */
-export function indiceDeEntrada(plano: readonly NavigationEntry[], locator: Locator): number {
+export function indiceDeEntrada(
+  plano: readonly NavigationEntry[],
+  locator: Locator,
+  recursos: readonly Locator[] = []
+): number {
   const aqui = locator.locations.position;
   if (typeof aqui === 'number') {
     const porPagina = plano.findLastIndex((e) => {
@@ -74,6 +100,15 @@ export function indiceDeEntrada(plano: readonly NavigationEntry[], locator: Loca
       return e.locator.href === locator.href && typeof suya === 'number' && suya <= aqui;
     });
     if (porPagina >= 0) return porPagina;
+  }
+  const suyo = desplazamiento(locator);
+  const enSuArchivo = plano.findLastIndex(
+    (e) => e.locator.href === locator.href && desplazamiento(e.locator) <= suyo
+  );
+  if (enSuArchivo >= 0) return enSuArchivo;
+  for (let i = recursos.findIndex((r) => r.href === locator.href) - 1; i >= 0; i -= 1) {
+    const anterior = plano.findLastIndex((e) => e.locator.href === recursos[i]?.href);
+    if (anterior >= 0) return anterior;
   }
   return plano.findIndex((e) => e.locator.href === locator.href);
 }
@@ -96,15 +131,18 @@ export function capitulosPorRecurso(entradas: readonly NavigationEntry[]): Recor
 /**
  * Dónde está la lectura, según el locator y el índice del documento.
  *
- * El capítulo se busca por `href` y no por progresión: el `href` es lo que
- * identifica el recurso, y dos entradas del índice pueden compartir progresión
- * si el formato no la calcula. Cuando el recurso no está en el índice —ocurre:
- * hay EPUB cuyo índice se salta recursos— el número de capítulo se omite en
- * lugar de inventarse, y el título cae al que trae el propio locator.
+ * El capítulo se busca por su sitio y no por progresión: dos entradas del índice
+ * pueden compartirla si el formato no la calcula. Cuando no hay ninguna que valga
+ * —lo que va antes del primer capítulo— el número se omite en lugar de inventarse, y
+ * el título cae al que trae el propio locator.
  */
-export function posicionDe(locator: Locator, entradas: readonly NavigationEntry[]): Posicion {
+export function posicionDe(
+  locator: Locator,
+  entradas: readonly NavigationEntry[],
+  recursos: readonly Locator[] = []
+): Posicion {
   const plano = indicePlano(entradas);
-  const indice = indiceDeEntrada(plano, locator);
+  const indice = indiceDeEntrada(plano, locator, recursos);
 
   const total = locator.locations.totalProgression;
   const porcentaje = porcentajeLeido(total);
@@ -164,7 +202,7 @@ export function hayPosicion(posicion: Posicion): boolean {
 
 /** Textos traducidos que necesita la locución de la posición. */
 export interface EtiquetasDePosicion {
-  capitulo: string;
+  seccion: string;
   de: string;
   pagina: string;
 }
@@ -184,8 +222,8 @@ export function anuncioDePosicion(
 
   // 1. Capítulo
   const partesCapitulo: string[] = [];
-  // «Capítulo 1» a secas no añade nada a «Capítulo 1 de 10».
-  const numerado = `${etiquetas.capitulo} ${posicion.capituloNumero}`;
+  // «Sección 1» a secas no añade nada a «Sección 1 de 10».
+  const numerado = `${etiquetas.seccion} ${posicion.capituloNumero}`;
   const soloElNumero =
     posicion.capitulosTotales !== null &&
     posicion.capitulo?.trim().toLowerCase() === numerado.toLowerCase();
@@ -194,7 +232,7 @@ export function anuncioDePosicion(
   }
   if (posicion.capituloNumero !== null && posicion.capitulosTotales !== null) {
     partesCapitulo.push(
-      `${etiquetas.capitulo} ${posicion.capituloNumero} ${etiquetas.de} ${posicion.capitulosTotales}`
+      `${etiquetas.seccion} ${posicion.capituloNumero} ${etiquetas.de} ${posicion.capitulosTotales}`
     );
   }
   if (partesCapitulo.length > 0) {

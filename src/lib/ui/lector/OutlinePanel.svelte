@@ -21,6 +21,8 @@
 
   interface Props {
     entradas: NavigationEntry[];
+    /** El orden de lectura, para situar lo que el índice no nombra. */
+    recursos?: Locator[];
     /** Locator donde está la lectura, para marcar dónde se está. */
     actual?: Locator;
     alSaltar: (locator: Locator) => void;
@@ -28,7 +30,7 @@
     etiquetas?: Partial<{ vacio: string; aqui: string }>;
   }
 
-  let { entradas, actual, alSaltar, etiquetas }: Props = $props();
+  let { entradas, recursos = [], actual, alSaltar, etiquetas }: Props = $props();
 
   const t = $derived({ ...textos().indice, ...etiquetas });
 
@@ -40,7 +42,7 @@
   const entradaActual = $derived.by(() => {
     if (!actual) return null;
     const plano = indicePlano(entradas);
-    return plano[indiceDeEntrada(plano, actual)] ?? null;
+    return plano[indiceDeEntrada(plano, actual, recursos)] ?? null;
   });
   function esAqui(entrada: NavigationEntry): boolean {
     return entrada === entradaActual;

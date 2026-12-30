@@ -180,12 +180,8 @@
 
       <div class="nb-barra-progreso-fila">
         <span class="nb-barra-progreso-texto">
-          {#if capitulo && detallePosicion !== capitulo && !detallePosicion?.startsWith(`${capitulo} `)}
-            <span class="nb-barra-capitulo">{capitulo}</span>
-          {/if}
-          {#if detallePosicion}
-            <span class="nb-barra-detalle">{detallePosicion}</span>
-          {/if}
+          <!-- Una sola cosa: a este ancho, capítulo y posición juntos se recortaban los dos. -->
+          <span class="nb-barra-detalle" title={capitulo}>{detallePosicion ?? capitulo ?? ''}</span>
         </span>
         <span
           class="nb-barra-carril"
@@ -373,11 +369,12 @@
 
   /*
    * Lo escrito a cada lado del carril va en columnas iguales: el carril queda
-   * centrado bajo los controles aunque «Capítulo 3 de 12» sea más largo que «6 %».
+   * centrado bajo los controles aunque «Sección 3 de 12» sea más largo que «6 %».
+   * La primera crece lo justo si no cabe: «Sección 115 de 130 · 25 min» no se corta.
    */
   .nb-barra-progreso-fila {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(8rem, 3fr) minmax(0, 1fr);
+    grid-template-columns: minmax(max-content, 1fr) minmax(6rem, 3fr) minmax(0, 1fr);
     align-items: center;
     gap: var(--nb-space-2);
     width: 100%;
@@ -394,7 +391,6 @@
     color: var(--m3c-on-surface-variant);
   }
 
-  .nb-barra-capitulo,
   .nb-barra-detalle {
     white-space: nowrap;
     overflow: hidden;
@@ -502,10 +498,10 @@
     line-height: 1;
   }
 
-  /* En un centro estrecho, columnas iguales a los lados recortaban «Capítulo 3 de 12». */
+  /* En un centro estrecho, columnas iguales a los lados recortaban «Sección 3 de 12». */
   @container (max-width: 84rem) {
     .nb-barra-progreso-fila {
-      grid-template-columns: fit-content(45%) minmax(3rem, 1fr) auto;
+      grid-template-columns: fit-content(calc(100% - 7rem)) minmax(3rem, 1fr) auto;
     }
   }
 

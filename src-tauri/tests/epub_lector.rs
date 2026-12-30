@@ -18,7 +18,7 @@ use nb_books_lib::error::NbError;
 use nb_books_lib::reader::epub::{EpubDocument, EpubFactory, MEDIA_TYPE};
 use nb_books_lib::reader::sanitize::sanitize;
 use nb_books_lib::reader::{
-    DocumentProvider, NativePosition, Precision, ProviderRegistry, Rendered,
+    DocumentProvider, NativePosition, Navigation, Precision, ProviderRegistry, Rendered,
 };
 
 struct Temporal(PathBuf);
@@ -1166,4 +1166,66 @@ fn la_narracion_no_dice_el_titulo_oculto_del_archivo() {
     assert!(narrado.abre);
     let sitio = doc.resolve(&narrado.locator).expect("resuelve");
     assert_eq!(sitio.precision, Precision::Exact);
+}
+
+/// Project Gutenberg mete muchos capítulos en un archivo, y el índice los separa con
+/// anclas; y casi todos los libros traen partes que el índice no nombra.
+#[test]
+fn el_indice_lleva_a_cada_ancla_y_el_orden_de_lectura_no_se_deja_nada() {
+    let tmp = Temporal::nuevo("anclas");
+    let nav = r##"<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+      <nav epub:type="landmarks"><a href="c1.xhtml">Empezar</a></nav>
+      <nav epub:type="toc" id="toc"><ol>
+        <li><a href="c1.xhtml#uno">Uno &amp; medio</a></li>
+        <li><a href="c1.xhtml#dos">Dos</a></li>
+        <li><a href="c1.xhtml#no-esta">Perdido</a></li>
+        <li><a href="c3.xhtml">Tres</a></li></ol></nav>
+      <nav epub:type="page-list"><a href="c1.xhtml#dos">7</a></nav></body></html>"##;
+    let ruta = epub_con(
+        &tmp,
+        "anclas.epub",
+        &[
+            (
+                "c1.xhtml",
+                r#"<h2 id="uno">Uno</h2><p>Había una vez.</p><h2><a name="dos"/>Dos</h2><p>Y otra.</p>"#,
+            ),
+            ("c2.xhtml", "<p>Lo que el índice no nombra.</p>"),
+            ("c3.xhtml", "<h2>Tres</h2>"),
+        ],
+        &[("nav.xhtml", "application/xhtml+xml\" properties=\"nav", nav)],
+    );
+    let doc = EpubDocument::open(&ruta).expect("abre");
+    let Navigation { entries, resources } = doc.navigation().expect("índice");
+
+    let titulos: Vec<_> = entries.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(titulos, ["Uno & medio", "Dos", "Perdido", "Tres"]);
+    let sitios: Vec<_> = entries
+        .iter()
+        .map(|e| e.locator.locations.fragments[0].as_str())
+        .collect();
+    assert_eq!(sitios, ["#char=0", "#char=19", "#char=0", "#char=0"]);
+    assert!(entries[1]
+        .locator
+        .text
+        .as_ref()
+        .is_some_and(|t| t.highlight.starts_with("Dos Y otra")));
+
+    let orden: Vec<_> = resources.iter().map(|r| r.href.as_str()).collect();
+    assert_eq!(
+        orden,
+        ["OEBPS/c1.xhtml", "OEBPS/c2.xhtml", "OEBPS/c3.xhtml"]
+    );
+
+    // El capítulo de cada sitio: el suyo, y en lo que no se nombra, el de antes.
+    let titulo = |href: &str, offset| {
+        doc.locator_at(&NativePosition::Fragment {
+            href: href.to_owned(),
+            offset,
+        })
+        .expect("sitio")
+        .title
+    };
+    assert_eq!(titulo("OEBPS/c1.xhtml", 20).as_deref(), Some("Dos"));
+    assert_eq!(titulo("OEBPS/c2.xhtml", 3).as_deref(), Some("Dos"));
+    assert_eq!(titulo("OEBPS/c3.xhtml", 0).as_deref(), Some("Tres"));
 }

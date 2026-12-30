@@ -1,0 +1,24 @@
+{
+  "entradas": [
+    {
+      "children": [],
+      "locator": {
+        "href": "OEBPS/capitulo1.xhtml",
+        "locations": {
+          "fragments": [
+            "#char=0"
+          ],
+          "progression": 0.0,
+          "totalProgression": 0.0
+        },
+        "mediaType": "application/xhtml+xml",
+        "text": {
+          "after": "rpus de NB Books.",
+          "highlight": "Capítulo 1 Capítulo 1 Texto de prueba para el co"
+        },
+        "version": 0
+      },
+      "title": "Sección 1"
+    }
+  ]
+}

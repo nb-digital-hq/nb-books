@@ -18,7 +18,8 @@
       "!**/playwright-report",
       "!**/build-e2e",
       "!**/.svelte-kit-e2e",
-      "!**/src-tauri/lector/tests/conformidad.json"
+      "!**/src-tauri/lector/tests/conformidad.json",
+      "!**/src-tauri/tests/fixtures/contrato-movil"
     ]
   },
   "formatter": {

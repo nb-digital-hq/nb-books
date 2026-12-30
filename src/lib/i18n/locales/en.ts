@@ -317,7 +317,6 @@ export const en: Diccionario = {
     citando: 'On',
     guardar: 'Save',
     cancelar: 'Cancel',
-    capitulo: 'Chapter',
     de: 'of',
     pagina: 'Page',
     seccion: 'Section',

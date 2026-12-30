@@ -203,7 +203,10 @@ impl DocumentProvider for ComicDocument {
             })
             .collect::<NbResult<Vec<_>>>()?;
 
-        Ok(Navigation { entries })
+        Ok(Navigation {
+            entries,
+            resources: Vec::new(),
+        })
     }
 
     fn locator_at(&self, position: &NativePosition) -> NbResult<Locator> {

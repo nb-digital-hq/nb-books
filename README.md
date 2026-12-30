@@ -136,6 +136,8 @@ Ed25519 signature `SHA256SUMS.sig` (see [releases](docs/developer/deployment/rel
 | Arch and any other distribution | `.tar.gz` (uses the system WebKitGTK) |
 | Portable, no installation | AppImage |
 
+They need Ubuntu 22.04, Debian 12, Linux Mint 21 or a distribution just as recent (glibc 2.35).
+
 Linux is the verified platform. Windows (`-setup.exe` or `.msi`; `-avx2` for AVX2 processors, `-cuda` for NVIDIA
 GPUs) and macOS on Apple Silicon (`.dmg`; `-metal` for GPU acceleration) are published **untested on real
 hardware**. They carry no Apple or Microsoft signature, so macOS asks you to allow the app the first time and

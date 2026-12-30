@@ -24,8 +24,9 @@
 * `NOTAS.md`, con la sección de esa versión en `CHANGELOG.md`.
 * El listado de componentes con sus licencias, en CycloneDX 1.5.
 * `THIRD-PARTY-NOTICES.md`.
-* `hub-catalog.json` y su firma `hub-catalog.json.sig`, para NB Hub (sección 3.1).
 * `SHA256SUMS`, con la huella de todo lo anterior, y su firma `SHA256SUMS.sig` (Ed25519).
+* `hub-catalog.json` y su firma `hub-catalog.json.sig`, para NB Hub (sección 3.1). No está en `SHA256SUMS`, porque se
+  renueva cada semana y lleva su propia firma.
 
 Cada instalador lleva las dos ediciones del programa: la universal y la rápida, solo para procesadores compatibles
 con AVX2. Al arrancar se usa la rápida si el procesador la admite.
@@ -82,7 +83,8 @@ El Hub instala, actualiza y quita una copia de NB Books con su contrato `books_l
 autentica con `hub-catalog.json`: esquema 1, propietario `nb.books`, repositorio `nb-digital-hq/nb-books`, los
 cuatro formatos Linux con tamaño, SHA-256 y firma, y caducidad a los catorce días. Catálogo y artefactos van firmados
 con la clave minisign de NB Books, cuya parte pública es `docs/architecture/api/clave-del-hub.pub` y viaja
-también en el Hub. Usa una clave distinta de la de `SHA256SUMS` para aislar los dos canales.
+también en el Hub. `.github/workflows/catalogo-hub.yml` lo renueva cada lunes: comprueba que los paquetes publicados
+son los del catálogo, le da otros catorce días y lo vuelve a firmar. Usa una clave distinta de la de `SHA256SUMS` para aislar los dos canales.
 * En equipos gestionados se recomienda no usar el actualizador y publicar los paquetes verificados en el
   repositorio interno ([institution/deployment.md](../../institution/deployment.md)).
 * Además de la distribución, NB Books integra las bibliotecas selladas `vendor/nb-shared` para adherirse al host
@@ -160,7 +162,7 @@ cargo run --features herramientas --bin firmar -- --clave-publica-pem <esa-ruta>
 # En cada versión, con el árbol limpio y el commit ya subido.
 gh workflow run ediciones.yml --ref main          # y esperar a que termine en verde
 gh run download <ejecución> --dir <carpeta-de-ediciones>
-NO_STRIP=1 pnpm empaquetar:linux
+pnpm empaquetar:publicacion
 pnpm procedencia --clave <esa-ruta> --clave-hub <clave-minisign-fuera-del-repositorio> \
   --ediciones <carpeta-de-ediciones>
 ```

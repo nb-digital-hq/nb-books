@@ -4,4 +4,9 @@ import type { Locator } from "./Locator";
 /**
  * Una orden que el teléfono pide al lector, tal como la recibe la interfaz.
  */
-export type RemoteOrder = { "tipo": "comando", id: string, } | { "tipo": "abrir", edicion: string, } | { "tipo": "irA", progresion: number, } | { "tipo": "irAlLocator", locator: Locator, } | { "tipo": "desplazar", dy: number, } | { "tipo": "avance", velocidad: number, };
+export type RemoteOrder = { "tipo": "comando", id: string, } | { "tipo": "abrir", edicion: string, } | { "tipo": "irA", progresion: number, 
+/**
+ * El capítulo, empezando por uno, cuando el teléfono no tiene el índice y solo
+ * sabe cuántos hay.
+ */
+capitulo?: number, } | { "tipo": "irAlLocator", locator: Locator, } | { "tipo": "desplazar", dy: number, } | { "tipo": "avance", velocidad: number, };

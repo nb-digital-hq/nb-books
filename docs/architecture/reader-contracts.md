@@ -148,7 +148,7 @@ a largo plazo, lo que contradice el principio de longevidad del proyecto.
 pub trait DocumentProvider: Send + Sync {
     fn media_type(&self) -> &str;
 
-    /// Estructura navegable: índice, capítulos, pistas.
+    /// Estructura navegable: índice, capítulos, pistas, y el orden de lectura.
     fn navigation(&self) -> Result<Navigation, NBError>;
 
     /// Convierte una posición nativa del formato en un Locator canónico.
@@ -661,6 +661,12 @@ entrada del índice es la de una posición lo decide `indiceDeEntrada` (`src/lib
 también la página, y de ahí salen pasar página, el mapa y la entrada marcada del índice. La voz sigue la misma regla
 para saber que ha cambiado de página. Una marca sobre un PDF se resuelve a su página y se coloca en ella buscando la
 cita en la capa de texto, sin contar los espacios y, si se repite, por lo que la precede.
+
+En un EPUB, `Navigation` lleva dos cosas distintas. `entries` es el índice que escribió la editorial, con cada
+entrada en el carácter donde empieza su ancla: varios capítulos pueden compartir archivo. `resources` es el lomo
+entero, que es **el orden en que se lee**: el índice suele dejarse partes sin nombrar, así que pasar página, seguir
+narrando y la barra de posición van por `resources`, y solo «capítulo anterior» y «capítulo siguiente», por el índice.
+Lo que el índice no nombra pertenece al capítulo de antes. En los formatos de páginas `resources` va vacío.
 
 Una posición solicitada desde búsqueda se descarta al abrir otro documento o cerrar el actual. Así, un locator
 pendiente no se guarda como posición del documento siguiente. La lista de continuar leyendo ordena por la

@@ -9,6 +9,8 @@ NB Books está verificado en Linux. Elige el paquete según tu distribución:
 | Arch, Manjaro u otra | `.tar.gz` | Descomprímelo y ejecuta el programa de la carpeta `bin/` |
 | Sin permisos de instalación | AppImage | Dale permiso de ejecución y ábrelo con doble clic |
 
+Hace falta Ubuntu 22.04, Debian 12, Linux Mint 21 o una distribución igual de reciente (glibc 2.35).
+
 ## Windows y macOS
 
 Se publican **sin probar en equipo real**, para que quien los use pueda contar qué funciona y qué no.

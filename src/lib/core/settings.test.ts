@@ -39,6 +39,7 @@ beforeEach(() => {
   almacen = new AlmacenSimulado();
   vi.stubGlobal('localStorage', almacen);
   invoke.mockReset();
+  vi.stubGlobal('navigator', { languages: ['es-CO'], language: 'es-CO' });
 });
 
 const {
@@ -121,6 +122,60 @@ describe('caché de arranque de las preferencias', () => {
     almacen.fallarAlEscribir = true;
 
     expect(() => escribirCacheDeArranque(instantanea())).not.toThrow();
+  });
+});
+
+describe('el idioma de la primera apertura', () => {
+  const sistema = (...languages: string[]) =>
+    vi.stubGlobal('navigator', { languages, language: languages[0] });
+  const enIngles = { key: 'language', value: 'en', affectsFirstPaint: true, plane: 'application' };
+
+  it('es el del sistema, y se guarda', async () => {
+    sistema('en-US');
+    expect(leerCacheDeArranque().language).toBe('en');
+
+    invoke.mockResolvedValueOnce(instantanea({ language: 'es' })).mockResolvedValueOnce(enIngles);
+    const preferencias = await cargarPreferencias();
+
+    expect(preferencias.find((p) => p.key === 'language')?.value).toBe('en');
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(leerCacheDeArranque().language).toBe('en');
+  });
+
+  it('si no se habla ninguno de los del sistema, inglés', () => {
+    sistema('fr-FR', 'de-DE');
+    expect(leerCacheDeArranque().language).toBe('en');
+    sistema('fr-FR', 'pt-BR');
+    expect(leerCacheDeArranque().language).toBe('pt');
+  });
+
+  it('a quien ya usaba la aplicación no le cambia', async () => {
+    escribirCacheDeArranque(instantanea({ language: 'es' }));
+    sistema('en-US');
+    invoke.mockResolvedValue(instantanea({ language: 'es' }));
+
+    await cargarPreferencias();
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(leerCacheDeArranque().language).toBe('es');
+  });
+
+  it('uno ya elegido en la base gana al del sistema', async () => {
+    sistema('en-US');
+    invoke.mockResolvedValue(instantanea({ language: 'pt' }));
+
+    await cargarPreferencias();
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(leerCacheDeArranque().language).toBe('pt');
+  });
+
+  it('si no se puede guardar, la aplicación abre igual', async () => {
+    sistema('en-US');
+    invoke
+      .mockResolvedValueOnce(instantanea({ language: 'es' }))
+      .mockRejectedValueOnce(new Error());
+    await expect(cargarPreferencias()).resolves.toHaveLength(instantanea().length);
   });
 });
 

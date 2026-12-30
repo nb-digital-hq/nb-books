@@ -12,6 +12,7 @@
  */
 
 import {
+  type AccionDeAviso,
   type ClaseDeNotificacion,
   caducar,
   descartar,
@@ -81,6 +82,10 @@ export const notificar = {
   },
   informacion(mensaje: string, detalle?: string): void {
     anunciar({ clase: 'informacion', mensaje, detalle });
+  },
+  /** Algo que saber y que se puede atender desde el propio aviso. */
+  ofrecer(mensaje: string, accion: AccionDeAviso): void {
+    anunciar({ clase: 'informacion', mensaje, accion });
   },
   /**
    * Un fallo. No caduca: se queda hasta que lo cierren.

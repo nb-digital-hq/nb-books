@@ -1,7 +1,9 @@
 //! Ensayos aislados de nb-protocol; las respuestas de fixtures no se anuncian como capacidades reales.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
 struct Fixture {
     app: Identifier,
@@ -58,18 +60,33 @@ fn descubrir_no_crea_estado_y_una_sola_instancia_publica_hasta_cerrar() {
     assert_eq!(read.pid(), std::process::id());
     assert_eq!(read.invitation(), ad.invitation());
     assert_eq!(read.resource(), ad.resource());
+    #[cfg(unix)]
     let inode = std::fs::metadata(fixture.path.join("instance.lock"))
         .unwrap()
         .ino();
     drop(first);
     assert!(fixture.discover().unwrap().is_none());
     let _next = fixture.claim().unwrap();
+    #[cfg(unix)]
     assert_eq!(
         std::fs::metadata(fixture.path.join("instance.lock"))
             .unwrap()
             .ino(),
         inode
     );
+}
+
+#[test]
+fn publicar_reemplaza_el_anuncio_anterior() {
+    let fixture = Fixture::new();
+    let mut instancia = fixture.claim().unwrap();
+    let anterior = fixture.advertisement();
+    let vigente = fixture.advertisement();
+    instancia.publish(&anterior).unwrap();
+    instancia.publish(&vigente).unwrap();
+    let anuncio = fixture.discover().unwrap().unwrap();
+    assert_eq!(anuncio.invitation(), vigente.invitation());
+    assert!(!fixture.path.join("instance.next").exists());
 }
 
 #[test]
@@ -106,6 +123,7 @@ fn un_anuncio_incompleto_extendido_o_excesivo_no_es_descubrimiento_valido() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn archivos_enlazados_y_permisos_abiertos_no_redirigen_el_anuncio_ni_el_bloqueo() {
     for name in ["instance.lock", "instance.json"] {

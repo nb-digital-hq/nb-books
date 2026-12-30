@@ -9,6 +9,7 @@ que haces en la aplicación se queda en tu equipo: no necesitas cuenta ni conexi
 | Empezar en cinco minutos | [Primeros pasos](getting-started.md) |
 | Añadir y ordenar tus libros | [Tu biblioteca](library.md) y [colecciones y estanterías](collections.md) |
 | Leer cómodamente | [El lector](reader.md) |
+| Escuchar tus libros | [Audiolibros](audiobooks.md) |
 | Subrayar y tomar notas | [Anotaciones](annotations.md) |
 | Encontrar cualquier cosa | [Búsqueda](search.md) |
 | Estudiar y repasar | [Estudio](study.md) |

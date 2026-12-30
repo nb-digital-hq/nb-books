@@ -4,7 +4,12 @@ import type { AudioMark } from "./AudioMark";
 /**
  * Una preparación guardada, con sus marcas.
  */
-export type PreparedAudio = { editionId: string, title: string, voice: string, modelRev: string, matchesCurrent: boolean, 
+export type PreparedAudio = { editionId: string, title: string, voice: string, 
+/**
+ * Cómo se llama esa voz: el identificador no se le enseña a nadie. Nulo si ya no
+ * está en ningún catálogo.
+ */
+voiceName: string | null, modelRev: string, matchesCurrent: boolean, 
 /**
  * Ruta del archivo, para que la ventana lo reproduzca.
  */

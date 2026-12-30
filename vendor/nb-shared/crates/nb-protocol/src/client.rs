@@ -103,6 +103,22 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Client<R, W> {
                             Operation::MeshPresence { .. },
                             ResultData::MeshPresence(_) | ResultData::MeshUnavailable
                         )
+                        | (
+                            Operation::MeshSend { .. },
+                            ResultData::MeshSent
+                                | ResultData::MeshFailure { .. }
+                                | ResultData::MeshUnavailable
+                        )
+                        | (
+                            Operation::MeshReceive { .. },
+                            ResultData::MeshInbox { .. }
+                                | ResultData::MeshFailure { .. }
+                                | ResultData::MeshUnavailable
+                        )
+                        | (
+                            Operation::BackupAppKey { .. },
+                            ResultData::BackupAppKey { .. } | ResultData::BackupKeyUnavailable
+                        )
                         | (Operation::Shutdown, ResultData::ShuttingDown)
                         | (
                             Operation::ReadResource { .. },

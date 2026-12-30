@@ -190,7 +190,7 @@ test('los paneles de consulta de la carcasa no tienen violaciones serias ni crí
 test('con alto contraste tampoco hay violaciones serias ni críticas', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
-  await page.getByRole('button', { name: 'Apariencia', exact: true }).click();
+  await page.getByRole('button', { name: 'Accesibilidad', exact: true }).click();
   await page.getByRole('switch', { name: 'Alto contraste' }).click();
   await auditar(page);
 
@@ -211,5 +211,31 @@ test('en lectura inmersiva, lo poco que queda tampoco tiene violaciones', async 
   await lectorListo(page);
   await page.keyboard.press('z');
   await expect(page.getByText('Lectura inmersiva')).toBeVisible();
+  await auditar(page);
+});
+
+test('el librero no tiene violaciones serias ni críticas', async ({ page }) => {
+  await montarPuente(page, { obras: 48 });
+  await page.goto('/');
+  await page
+    .locator('.nb-lateral')
+    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Ver como librero' }).click();
+  await expect(page.locator('.nb-tomo').first()).toBeVisible();
+  await auditar(page);
+});
+
+test('el narrador y sus opciones no tienen violaciones serias ni críticas', async ({ page }) => {
+  await montarPuente(page, { narrado: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await lectorListo(page);
+  await page.keyboard.press('v');
+  const panel = page.getByRole('complementary', { name: 'Lectura en voz alta' });
+  await panel.getByRole('switch', { name: 'Narrador en pantalla' }).click();
+  await panel.getByText('Cambiar su aspecto').click();
+  await panel.getByRole('button', { name: 'Escuchar desde donde voy' }).click();
+  await expect(page.locator('.nb-lectura .nb-narrador')).toBeVisible();
   await auditar(page);
 });

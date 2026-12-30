@@ -45,17 +45,6 @@ const es = {
   mapaUnderlines: 'subrayados',
   mapaDrawing: 'trazo',
   mapaDrawings: 'trazos',
-  // Los nombres del libro.
-  nombresTitulo: 'Nombres del libro',
-  nombresAyuda:
-    'Salen del propio texto, sin IA: los nombres que se repiten, con dónde aparecen. No distingue quién es una persona y qué es un lugar.',
-  nombresCargando: 'Buscando los nombres del libro',
-  nombresVacio: 'No aparece ningún nombre que se repita.',
-  nombresSinIndice:
-    'El libro aún no está indexado: los sitios salen del texto, sin la tolerancia a tildes de la búsqueda.',
-  nombresSinTexto: 'Este documento no tiene texto del que sacar nombres.',
-  nombresMenciones: 'menciones',
-  nombresSitio: 'Ir a este sitio',
   // Ritmo de lectura. Sin presión: lo que queda, a tu ritmo, y nada más.
   ritmoMinutos: 'unos {n} min más, a tu ritmo',
   ritmoHoras: 'unas {n} h más, a tu ritmo',
@@ -94,16 +83,6 @@ export const TEXTOS_DEL_LECTOR: Record<Idioma, typeof es> = {
     mapaUnderlines: 'underlines',
     mapaDrawing: 'drawing',
     mapaDrawings: 'drawings',
-    nombresTitulo: 'Names in the book',
-    nombresAyuda:
-      'They come from the text itself, without AI: the names that repeat, with where they appear. It does not tell a person from a place.',
-    nombresCargando: 'Looking for the names in the book',
-    nombresVacio: 'No name repeats in this book.',
-    nombresSinIndice:
-      'The book is not indexed yet: places come from the text, without the accent tolerance of search.',
-    nombresSinTexto: 'This document has no text to take names from.',
-    nombresMenciones: 'mentions',
-    nombresSitio: 'Go to this place',
     ritmoMinutos: 'about {n} more min at your pace',
     ritmoHoras: 'about {n} more h at your pace',
     ritmoAyuda: 'It comes from the times you have read it, without a stopwatch.',
@@ -137,16 +116,6 @@ export const TEXTOS_DEL_LECTOR: Record<Idioma, typeof es> = {
     mapaUnderlines: 'sublinhados',
     mapaDrawing: 'traço',
     mapaDrawings: 'traços',
-    nombresTitulo: 'Nomes do livro',
-    nombresAyuda:
-      'Saem do próprio texto, sem IA: os nomes que se repetem, com onde aparecem. Não distingue quem é uma pessoa e o que é um lugar.',
-    nombresCargando: 'A procurar os nomes do livro',
-    nombresVacio: 'Não aparece nenhum nome que se repita.',
-    nombresSinIndice:
-      'O livro ainda não está indexado: os sítios saem do texto, sem a tolerância a acentos da pesquisa.',
-    nombresSinTexto: 'Este documento não tem texto de onde tirar nomes.',
-    nombresMenciones: 'menções',
-    nombresSitio: 'Ir para este sítio',
     ritmoMinutos: 'mais uns {n} min, ao teu ritmo',
     ritmoHoras: 'mais umas {n} h, ao teu ritmo',
     ritmoAyuda: 'Sai das vezes que o leste, sem cronómetro.',

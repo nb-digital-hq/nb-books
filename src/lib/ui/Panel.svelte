@@ -208,7 +208,8 @@
   .nb-panel-contenido {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
     padding: var(--nb-space-3);
   }
 

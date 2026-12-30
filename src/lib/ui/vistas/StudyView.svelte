@@ -40,6 +40,7 @@
   import { guardarVocabulario, vocabularyToCards } from '$core/ipc/lector';
   import { mensajeDeError } from '$lib/i18n/errores';
   import { TEXTOS_DE_ESTUDIO } from '$lib/i18n/locales/estudio';
+  import { TEXTOS_DE_PRACTICA } from '$lib/i18n/locales/practica';
 
   import { notificar } from '../avisos.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -47,6 +48,8 @@
   import BoardView from './BoardView.svelte';
   import CuadernoDeEstudio from './CuadernoDeEstudio.svelte';
   import Button from '../Button.svelte';
+  import CrearTarjeta from '../estudio/CrearTarjeta.svelte';
+  import HoyEnEstudio from '../estudio/HoyEnEstudio.svelte';
   import Field from '../Field.svelte';
   import Icon from '../Icon.svelte';
   import IconButton from '../IconButton.svelte';
@@ -90,6 +93,8 @@
 
     vistaActiva?: string;
     alCambiarVista?: (id: string) => void;
+    /** Cambiaron las tarjetas: hay que contar otra vez. */
+    alCambiarTarjetas?: () => void;
     /** Los tableros que hay, para la vista de tableros. */
     tableros?: readonly Board[];
     tableroActivo?: string | null;
@@ -211,6 +216,7 @@
     alAbrirNotaPorId,
     vistaActiva = 'notas',
     alCambiarVista,
+    alCambiarTarjetas,
     retroenlaces,
     abierta,
     alAbrir,
@@ -350,12 +356,27 @@
     tituloDeTableroNuevo = '';
   }
 
+  const tp = $derived(TEXTOS_DE_PRACTICA[idioma()]);
+  /** El pasaje con el que se está haciendo una tarjeta. */
+  let tarjetaDe = $state.raw<LibraryAnnotation | null>(null);
+
+  /**
+   * Hoy va delante y se añade aquí, no en la carcasa: su nombre viaja con los
+   * textos diferidos de la práctica.
+   */
+  const todasLasVistas = $derived<VistaDeEstudio[]>([{ id: 'hoy', etiqueta: tp.hoy }, ...vistas]);
+
+  let modoDeHoy = $state<'resumen' | 'sesion' | 'retos'>('resumen');
+  /** En una sesión o en los retos no se ve nada más. */
+  const aSolas = $derived(vistaActiva === 'hoy' && modoDeHoy !== 'resumen');
+
   const ICONO_DE_VISTA: Record<string, NombreDeIcono> = {
+    hoy: 'sol',
     notas: 'nota',
     anotaciones: 'anotaciones',
     vocabulario: 'vocabulario',
     tablero: 'tablero',
-    tarjetas: 'ia',
+    tarjetas: 'duplicado',
     conceptos: 'enlace'
   };
 
@@ -547,12 +568,26 @@
   onDestroy(guardarPendiente);
 </script>
 
+{#if tarjetaDe}
+  <CrearTarjeta
+    abierto
+    pasaje={{
+      editionId: tarjetaDe.annotation.editionId,
+      titulo: tarjetaDe.title,
+      cita: citaDe(tarjetaDe),
+      locator: tarjetaDe.annotation.target
+    }}
+    cerrar={() => (tarjetaDe = null)}
+    alCrear={() => alCambiarTarjetas?.()}
+  />
+{/if}
+
 <div class="nb-estudio">
-  <div class="nb-estudio-marco">
+  <div class="nb-estudio-marco" class:nb-estudio-a-solas={aSolas}>
     <nav class="nb-estudio-nav" aria-label={texto('secciones')}>
       <!-- El nombre del destino ya es el encabezado de la barra superior. -->
       <h1 class="nb-estudio-titulo">{texto('region')}</h1>
-      {#each vistas as vista (vista.id)}
+      {#each todasLasVistas as vista (vista.id)}
         <button
           class="nb-estudio-destino"
           type="button"
@@ -667,7 +702,7 @@
                 <Button deshabilitado={haciendoTarjetas} onclick={() => void hacerTarjetas()}>
                   {te.vocabularioTarjetas}
                 </Button>
-                <Button variante="peligro" onclick={() => alBorrarVocabulario?.()}>
+                <Button variante="contorno" onclick={() => alBorrarVocabulario?.()}>
                   {texto('borrarVocabulario')}
                 </Button>
               {/if}
@@ -732,7 +767,13 @@
     {/if}
 
     <div class="nb-editor" class:nb-editor-ancho={vistaAncha}>
-      {#if vistaActiva === 'tablero'}
+      {#if vistaActiva === 'hoy'}
+        <HoyEnEstudio
+          bind:modo={modoDeHoy}
+          alAbrirFuente={(f, l) => alAbrirFuente?.(f, l)}
+          alCambiar={() => alCambiarTarjetas?.()}
+        />
+      {:else if vistaActiva === 'tablero'}
         {#if tableroActivo}
           {@const abierto = tableroActivo}
           <BoardView
@@ -794,7 +835,10 @@
                   {texto('abrir')}
                 </Button>
               {/if}
-              <Button variante="peligro" onclick={() => alBorrarAnotacion?.(activa.annotation.id)}>
+              {#if activa.annotation.target.text?.highlight?.trim()}
+                <Button onclick={() => (tarjetaDe = activa)}>{tp.hacerTarjeta}</Button>
+              {/if}
+              <Button variante="contorno" onclick={() => alBorrarAnotacion?.(activa.annotation.id)}>
                 {texto('borrar')}
               </Button>
             </div>
@@ -938,7 +982,11 @@
           <EmptyState icono="vocabulario" mensaje={texto('sinVocabulario')} />
         {/if}
       {:else if vistaActiva === 'tarjetas' || vistaActiva === 'conceptos'}
-        <CuadernoDeEstudio vista={vistaActiva} alAbrirFuente={(f, l) => alAbrirFuente?.(f, l)} />
+        <CuadernoDeEstudio
+          vista={vistaActiva}
+          alAbrirFuente={(f, l) => alAbrirFuente?.(f, l)}
+          alCambiar={() => alCambiarTarjetas?.()}
+        />
       {:else if abierta || creando}
         <Field etiqueta={texto('titulo')}>
           {#snippet children({ id })}
@@ -1147,6 +1195,14 @@
     padding: var(--nb-space-3) var(--nb-space-5);
   }
 
+  .nb-estudio-a-solas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-estudio-a-solas .nb-estudio-nav {
+    display: none;
+  }
+
   .nb-estudio-nav,
   .nb-lista,
   .nb-editor {
@@ -1197,6 +1253,10 @@
     grid-column: 2 / -1;
     max-width: none;
     margin: 0;
+  }
+
+  .nb-estudio-a-solas .nb-editor.nb-editor-ancho {
+    grid-column: 1 / -1;
   }
 
   .nb-estudio-titulo {

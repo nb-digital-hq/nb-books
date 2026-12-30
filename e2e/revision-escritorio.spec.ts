@@ -103,7 +103,7 @@ test('acerca de reúne actualizaciones, licencias y diagnóstico', async ({ page
   const indice = page.locator('.nb-ajustes-nav');
   const abrir = (name: string) => indice.getByRole('button', { name, exact: true }).click();
   await abrir('Acerca de');
-  await expect(indice.getByRole('button')).toHaveCount(6);
+  await expect(indice.getByRole('button')).toHaveCount(12);
   // Actualizaciones vive dentro de Acerca de, como en NB Sound: ya no hay entrada suelta.
   await expect(page.getByRole('heading', { name: 'Actualizaciones' })).toBeVisible();
   await expect(indice.getByRole('button', { name: 'Actualizaciones', exact: true })).toHaveCount(0);

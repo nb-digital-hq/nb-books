@@ -63,6 +63,20 @@ describe('el mapa del libro', () => {
     expect(mapa.leido).toBe(0.62);
   });
 
+  it('en un documento de páginas solo se marca la página en la que se está', () => {
+    const pagina = (n: number): NavigationEntry => {
+      const l = locator('/', (n - 1) / 7);
+      return {
+        title: `Página ${n}`,
+        locator: { ...l, locations: { ...l.locations, position: n } },
+        children: []
+      };
+    };
+    const paginas = Array.from({ length: 8 }, (_, i) => pagina(i + 1));
+    const mapa = mapaDelLibro(paginas, [], pagina(3).locator);
+    expect(mapa.tramos.map((t) => t.actual)).toEqual(paginas.map((_, i) => i === 2));
+  });
+
   it('cada anotación suelta lleva exactamente a su sitio', () => {
     const mapa = mapaDelLibro(
       [capitulo(1, 0)],

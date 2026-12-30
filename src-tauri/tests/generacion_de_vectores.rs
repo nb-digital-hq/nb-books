@@ -443,13 +443,18 @@ fn cancelar_corta_y_lo_calculado_se_queda() {
         .expect("fragmentos")
         .len();
     assert!(hechos > 0 && hechos < total, "{hechos} de {total}");
-    assert!(m.eventos.lock().expect("eventos").iter().any(|e| matches!(
-        e,
-        DomainEvent::VectorJobFinished {
-            outcome: "cancelled",
-            ..
-        }
-    )));
+    // El aviso se entrega en otro hilo: con el equipo cargado llega después del estado.
+    assert!(esperar(Duration::from_secs(5), || {
+        m.eventos.lock().expect("eventos").iter().any(|e| {
+            matches!(
+                e,
+                DomainEvent::VectorJobFinished {
+                    outcome: "cancelled",
+                    ..
+                }
+            )
+        })
+    }));
 
     m.vectorizador.lento.store(false, Ordering::SeqCst);
     let antes = m.vectorizador.textos.load(Ordering::SeqCst);

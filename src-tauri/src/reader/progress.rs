@@ -216,6 +216,24 @@ pub fn close_session(conn: &Connection, session_id: &str, hasta: &Locator) -> Nb
     Ok(())
 }
 
+/// Lo más lejos que ha terminado una sesión de lectura de esta edición, de 0 a 1.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+pub fn alcance(conn: &Connection, edition_id: &str) -> NbResult<f64> {
+    conn.query_row(
+        "SELECT COALESCE(max(json_extract(end_locator, '$.locations.totalProgression')), 0.0)
+           FROM reading_sessions WHERE edition_id = ?1 AND end_locator IS NOT NULL",
+        [edition_id],
+        |f| f.get(0),
+    )
+    .map_err(|error| {
+        tracing::error!(error = %error, "no se pudo leer hasta dónde se ha leído");
+        NbError::StorageFailure
+    })
+}
+
 /// Sesiones registradas de una edición, de la más reciente a la más antigua.
 ///
 /// # Errors
@@ -538,8 +556,13 @@ pub const MINUTOS_PARA_UN_RITMO: f64 = 10.0;
 const SESION_MAS_LARGA: f64 = 180.0;
 
 /// Una sesión que avanza más de cinco veces el ritmo de las demás es un salto por
-/// el índice o una búsqueda, no lectura.
+/// el índice o una búsqueda, no lectura. Y una cinco veces más lenta es el libro abierto
+/// sin leer.
 const VECES_EL_RITMO: f64 = 5.0;
+
+/// A más de doscientas horas por libro nadie está leyendo: no hay obra que las pida, y
+/// contar ese rato decía «unas 6919 h más» de un cuento.
+const LIBRO_MAS_LARGO: f64 = 200.0 * 60.0;
 
 /// El ritmo de lectura de una edición, o nada si no hay bastante para decirlo.
 ///
@@ -582,7 +605,10 @@ pub fn ritmo(conn: &Connection, edition_id: &str) -> NbResult<Option<ReadingPace
         .filter_map(Result::ok)
         .filter_map(|(minutos, desde, hasta)| {
             let avance = progresion(&hasta)? - progresion(&desde)?;
-            (minutos > 0.5 && minutos <= SESION_MAS_LARGA && avance > 0.0)
+            (minutos > 0.5
+                && minutos <= SESION_MAS_LARGA
+                && avance > 0.0
+                && avance / minutos >= 1.0 / LIBRO_MAS_LARGO)
                 .then_some((minutos, avance))
         })
         .collect();
@@ -595,7 +621,10 @@ pub fn ritmo(conn: &Connection, edition_id: &str) -> NbResult<Option<ReadingPace
     let mediana = ritmos[ritmos.len() / 2];
     let lectura: Vec<&(f64, f64)> = tramos
         .iter()
-        .filter(|(m, a)| a / m <= mediana * VECES_EL_RITMO)
+        .filter(|(m, a)| {
+            let suyo = a / m;
+            suyo <= mediana * VECES_EL_RITMO && suyo >= mediana / VECES_EL_RITMO
+        })
         .collect();
     let minutos: f64 = lectura.iter().map(|(m, _)| m).sum();
     let avance: f64 = lectura.iter().map(|(_, a)| a).sum();

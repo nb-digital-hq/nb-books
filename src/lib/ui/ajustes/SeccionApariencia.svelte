@@ -7,7 +7,8 @@
 -->
 <script lang="ts">
   import type { SettingValue } from '$lib/bindings';
-  import { IDIOMAS, NOMBRE_DEL_IDIOMA, idioma, textos } from '$lib/i18n';
+  import { IDIOMAS, NOMBRE_DEL_IDIOMA, idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
 
   import { NOMBRES_DE_TEMAS } from '$lib/i18n/locales/temas';
 
@@ -24,7 +25,7 @@
 
   let { valores, texto, alCambiar }: Props = $props();
 
-  const tBarra = $derived(textos().barraLectura);
+  const tBarra = $derived(TEXTOS_DE_PANELES[idioma()].barraLectura);
   const lang = $derived(idioma());
   const nombresDeTemas = $derived(NOMBRES_DE_TEMAS[lang]);
   const cadena = (clave: string, defecto: string) => {
@@ -396,12 +397,11 @@
     background: var(--acento);
   }
 
+  /* Entero, aunque ocupe dos renglones: dos temas solo se distinguen por la última palabra. */
   .nb-nombre-tema {
-    overflow: hidden;
     font-size: var(--nb-text-xs);
     font-weight: 500;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    line-height: 1.25;
   }
 
   .nb-tipografias {

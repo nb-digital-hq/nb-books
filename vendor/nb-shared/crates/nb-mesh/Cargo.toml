@@ -1,0 +1,36 @@
+[package]
+name = "nb-mesh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+nb-protocol = { workspace = true, features = ["local"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "ring", "zeroize"] }
+x509-parser = "=0.18.1"
+mdns-sd = "=0.22.0"
+if-addrs = "=0.15.0"
+qrcode = { version = "=0.15.0", default-features = false }
+base64 = "=0.22.1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+[dev-dependencies]
+tempfile.workspace = true
+[lints]
+workspace = true

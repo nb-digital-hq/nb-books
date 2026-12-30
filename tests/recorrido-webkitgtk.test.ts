@@ -83,7 +83,7 @@ describe('recorrido de rendimiento en WebKitGTK', () => {
     expect(codigo).toBe(0);
     if (!salida.startsWith('Omitiendo')) {
       expect(salida).toContain(
-        'WebKitGTK: Inicio, Biblioteca y Lector cumplen los presupuestos de nodos, píxeles y capas.'
+        'WebKitGTK: Inicio, Biblioteca, Librero y Lector cumplen lo que se comprueba.'
       );
     }
   });

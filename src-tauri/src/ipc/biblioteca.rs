@@ -504,6 +504,52 @@ pub fn reading_stats(state: State<'_, AppState>) -> NbResult<home::Lectura> {
     home::lectura(&conn)
 }
 
+/// El historial de «Tu lectura»: la actividad del último mes, a qué horas y qué
+/// días se lee, y los libros y autores con más tiempo. Sale de las sesiones y
+/// del progreso que ya se guardaban, sin red y sin IA.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si alguna consulta falla.
+#[tauri::command(async)]
+pub fn reading_history(state: State<'_, AppState>) -> NbResult<home::HistorialDeLectura> {
+    let conn = state.db.connection()?;
+    home::historial(&conn)
+}
+
+/// Un año de lectura entero: el pedido, o el más reciente con lectura.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si alguna consulta falla.
+///
+/// Cota: 366 días, `anio::MAXIMO_DE_TERMINADOS` libros terminados y cinco puestos.
+#[tauri::command(async)]
+pub fn reading_year(
+    state: State<'_, AppState>,
+    year: Option<i32>,
+    seed: u32,
+) -> NbResult<crate::anio::AnioDeLectura> {
+    let conn = state.db.connection()?;
+    crate::anio::anio(&conn, year, seed)
+}
+
+/// Guarda la imagen de «Tu año» donde la persona haya elegido.
+///
+/// La compone la ventana, que es quien tiene las letras y los colores; aquí solo se
+/// comprueba que es un PNG de un tamaño razonable y que el destino vale.
+///
+/// # Errors
+///
+/// - [`NbError::PathNotAllowed`] si el destino no vale.
+/// - [`NbError::Internal`] si no es un PNG o pesa más de lo que puede pesar.
+/// - [`NbError::StorageFailure`] si la escritura falla.
+#[tauri::command(async)]
+pub fn save_year_image(state: State<'_, AppState>, path: String, image: Vec<u8>) -> NbResult<()> {
+    let destino = super::destino_admisible(&state, &path)?;
+    crate::anio::guardar_imagen(&destino, &image)
+}
+
 /// Las filas de Inicio para una visita.
 ///
 /// Cada fila dice por qué aparece -es la condición de ADR-013 para que Inicio no
@@ -638,6 +684,37 @@ pub fn browse_library(
 pub fn library_facets(state: State<'_, AppState>) -> NbResult<crate::browse::LibraryFacets> {
     let conn = state.db.connection()?;
     crate::browse::facets(&conn)
+}
+
+/// La página de un autor: cuántos libros suyos hay y cuántos se han leído, y sus
+/// series y colecciones por separado. Sus libros se piden con `library_browse`.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si alguna consulta falla.
+#[tauri::command(async)]
+pub fn library_author(
+    state: State<'_, AppState>,
+    name: String,
+) -> NbResult<crate::browse::AuthorOverview> {
+    let conn = state.db.connection()?;
+    crate::browse::author_overview(&conn, &name)
+}
+
+/// Lo largos que son los libros de una página, para el grosor de sus lomos.
+///
+/// Cota: los libros que se piden, que son los de una página de la biblioteca.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+#[tauri::command(async)]
+pub fn library_lengths(
+    state: State<'_, AppState>,
+    edition_ids: Vec<String>,
+) -> NbResult<Vec<crate::browse::BookLength>> {
+    let conn = state.db.connection()?;
+    crate::browse::lengths(&conn, &edition_ids)
 }
 
 /// Estanterías de una clase: autores, series o materias, con su tamaño.
@@ -814,6 +891,7 @@ pub fn delete_document(
     let mut conn = state.db.connection()?;
     let baja =
         crate::library::delete_document(&mut conn, &state.bus, &edition_id, &portadas, politica)?;
+    state.audio.quitar_de(std::slice::from_ref(&edition_id));
     crate::portadas::invalidar_libro(&state.paths, &edition_id);
     Ok(DocumentRemoval {
         file_deleted: baja.file_deleted.is_some(),
@@ -846,6 +924,7 @@ pub fn delete_documents(
         &portadas,
         politica,
     )?;
+    state.audio.quitar_de(&eliminadas);
     for edition_id in eliminadas {
         crate::portadas::invalidar_libro(&state.paths, &edition_id);
     }
@@ -871,6 +950,7 @@ pub fn clean_library_duplicates(
     let mut conn = state.db.connection()?;
     let (informe, eliminadas) =
         crate::library::clean_duplicates(&mut conn, &state.bus, &portadas, politica)?;
+    state.audio.quitar_de(&eliminadas);
     for edition_id in eliminadas {
         crate::portadas::invalidar_libro(&state.paths, &edition_id);
     }

@@ -512,6 +512,25 @@ fn una_pagina_con_texto_expone_su_capa_con_coordenadas() {
     );
 }
 
+/// El ajuste entre letras parte el renglón en el original, pero no en la página.
+#[test]
+fn un_renglon_con_ajuste_entre_letras_llega_entero_y_sin_repetir() {
+    requiere_motor!();
+    let tmp = Temporal::nuevo("ajuste");
+    let original = std::fs::read_to_string(pdf(&tmp, "a.pdf", 1)).expect("pdf");
+    let texto = "(Pagina numero 1 de este documento de prueba.) Tj";
+    let partido = "[(Pa) 40 (gina numero 1 de) -20 ( este doc)] TJ";
+    assert!(original.contains(texto));
+    // Del mismo largo: los desplazamientos del archivo siguen valiendo.
+    let ruta = tmp.0.join("b.pdf");
+    let relleno = format!("{partido:<ancho$}", ancho = texto.len());
+    std::fs::write(&ruta, original.replace(texto, &relleno)).expect("pdf");
+    let doc = PdfDocument::open(&ruta, &tmp.cache()).expect("abierto");
+    let capa = doc.page_text_layer(1).expect("capa");
+    let textos: Vec<_> = capa.spans.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(textos, ["Pagina numero 1 de este doc"]);
+}
+
 /// **Segunda mitad del criterio**, la que de verdad importa: un documento sin
 /// capa de texto **se declara como tal** en lugar de aparentar ser accesible.
 #[test]
@@ -685,6 +704,31 @@ fn una_cita_repetida_ancla_a_la_pagina_mas_cercana_a_donde_se_lee() {
 
     assert_eq!(al_principio.locations.position, Some(1));
     assert_eq!(al_final.locations.position, Some(3));
+}
+
+/// Lo resaltado a mitad de una página se resuelve en la suya, aunque la misma palabra
+/// salga antes en el documento. Exigir que la página empezara por la cita mandaba al
+/// primer sitio donde apareciera, y además avisaba de que el documento había cambiado.
+#[test]
+fn una_cita_a_mitad_de_pagina_se_resuelve_en_su_pagina() {
+    requiere_motor!();
+    let tmp = Temporal::nuevo("mitad-pdf");
+    let ruta = pdf_con_textos(
+        &tmp,
+        "libro.pdf",
+        &[
+            "Sale el faro al principio".to_owned(),
+            "relleno intermedio".to_owned(),
+            "Y vuelve a salir el faro aqui".to_owned(),
+        ],
+    );
+    let doc = PdfDocument::open(&ruta, &tmp.cache()).expect("abierto");
+    let ancla = doc.locator_for_quote("faro", Some(1.0)).expect("ancla");
+    assert_eq!(ancla.locations.position, Some(3));
+
+    let resuelta = doc.resolve(&ancla).expect("resuelta");
+    assert!(matches!(resuelta.position, NativePosition::Page(3)));
+    assert!(matches!(resuelta.precision, Precision::Exact));
 }
 
 /// Regresión: abrir una sesión sobre un PDF nuevo no debe llamar a

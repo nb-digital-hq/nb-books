@@ -17,6 +17,8 @@
     aparte.
 -->
 <script lang="ts">
+  import { porcentajeLeido } from '$core/progreso';
+  import { ponerMarcador } from '$lib/ui/lector/marcador';
   import { esTituloDePagina } from '$lib/ui/lector/titulosPagina';
   import type { DatosDePosicion, EtiquetasDePosicion } from '$lib/ui/lector/detalle-de-posicion';
   import {
@@ -101,6 +103,7 @@
     speechEndpoint,
     speechCredentialStatus,
     libraryShelves,
+    libraryAuthor,
     listNotes,
     POR_PAGINA,
     noteBacklinks,
@@ -201,18 +204,20 @@
     traducirError,
     usarIdioma
   } from '$lib/i18n';
-  import type { narrador as tipoNarrador, OrigenDeVoz } from '$lib/voz';
+  import type { narrador as tipoNarrador } from '$lib/voz';
   import type { ReproductorDePreparado } from '$lib/voz/reproductor.svelte';
   import { guardaDeRespuesta } from '$core/carga';
   import {
     allowAuthorPhotos,
     clearAuthorPhotos,
-    createBookmark,
     deleteDocuments,
     cleanLibraryDuplicates,
     librarySeriesCovers,
-    authorPhotosLookup
+    authorPhotosLookup,
+    escucharEvento
   } from '$core/ipc';
+  import type { PeticionSuite } from '$core/ipc/hub';
+  import { mobilePosition } from '$core/ipc/movil';
   import { refrescarPortada, refrescarPortadas } from '$core/portadas.svelte';
   import { type Cambios, escucharCambios, type Tema } from '$core/vivo';
   import { cargarPreferencias, guardarPreferencia as escribirPreferencia } from '$core/settings';
@@ -227,6 +232,8 @@
     aplicarApariencia,
     avisos,
     cargarAjustes,
+    cargarAudiolibros,
+    cargarBiblioteca,
     cargarPerfil,
     cargarBuscador,
     cargarEstudio,
@@ -270,7 +277,6 @@
     type PanelDelLector,
     repartir,
     TAMANO_POR_DEFECTO,
-    LibraryView,
     TarjetaLateral,
     valorDe
   } from '$ui';
@@ -317,6 +323,8 @@
   let pestanaBiblioteca = $state<'libros' | 'series' | 'colecciones' | 'autores'>(
     vistasGuardadas.pestanaBiblioteca ?? 'libros'
   );
+  /** La página de autor abierta en la pestaña Autores, o nula para la rejilla. */
+  let autorAbierto = $state<string | null>(vistasGuardadas.autor ?? null);
   let preferencias = $state<Setting[]>([]);
 
   /** Valor de una preferencia de texto, o el que se pase si no está guardada. */
@@ -440,7 +448,7 @@
     rechazos: ImportRejection[];
     copias: ImportDuplicate[];
   } | null>(null);
-  let vistaBiblioteca = $state<'cuadricula' | 'mosaico' | 'lista'>('cuadricula');
+  let vistaBiblioteca = $state<'cuadricula' | 'mosaico' | 'lista' | 'librero'>('cuadricula');
 
   /*
    * Y el narrador recibe con qué elegir la voz: el idioma de la interfaz y la
@@ -452,17 +460,7 @@
      * aquí y no por su cuenta: este archivo es quien carga las preferencias, y
      * `$lib/voz` no habla con el runtime salvo por su propio proveedor.
      */
-    const guardado = texto('voice_provider', 'local');
-    const proveedorDeVoz: OrigenDeVoz =
-      guardado === 'remote' ? 'remote' : guardado === 'neural' ? 'neural' : 'local';
-    const config = {
-      interfaz: idiomaActual(),
-      guardada: texto('voice_name') || null,
-      proveedor: proveedorDeVoz,
-      // Sin anfitrión no hay servicio, y el panel lo dice en lugar de ofrecer
-      // botones que no harían nada.
-      hayServicio: texto('speech_host').trim().length > 0
-    };
+    const config = conQueLeer();
     if (narradorInstancia) {
       narradorInstancia.preferir(config);
     } else if (destino === 'lector') {
@@ -475,11 +473,40 @@
 
   let destino = $state<Destino | 'buscar'>(vistasGuardadas.destino ?? 'inicio');
 
+  let Biblioteca = $state<Awaited<ReturnType<typeof cargarBiblioteca>>['default'] | null>(null);
   let Lector = $state<Awaited<ReturnType<typeof cargarLector>>['default'] | null>(null);
   let Buscador = $state<Awaited<ReturnType<typeof cargarBuscador>>['default'] | null>(null);
   let Estudio = $state<Awaited<ReturnType<typeof cargarEstudio>>['default'] | null>(null);
   let Perfil = $state<Awaited<ReturnType<typeof cargarPerfil>>['default'] | null>(null);
   let Ajustes = $state<Awaited<ReturnType<typeof cargarAjustes>>['default'] | null>(null);
+  let Audiolibros = $state.raw<Awaited<ReturnType<typeof cargarAudiolibros>> | null>(null);
+  /** Dentro de Audiolibros, si se ve lo que suena o la estantería. */
+  let escuchandoAudiolibro = $state(false);
+
+  // Empezar un audiolibro calla la voz del lector, y al revés.
+  function conAudiolibros(modulo: Awaited<ReturnType<typeof cargarAudiolibros>>) {
+    modulo.audiolibro.alEmpezar = () => {
+      reproductor?.pausar();
+      narradorInstancia?.parar();
+    };
+    Audiolibros = modulo;
+  }
+
+  /** Pone a sonar el audiolibro de un libro y lleva a verlo. */
+  async function escucharLibro(editionId: string) {
+    try {
+      if (!Audiolibros) conAudiolibros(await cargarAudiolibros());
+      menuAbierto = null;
+      destino = 'audiolibros';
+      escuchandoAudiolibro = (await Audiolibros?.audiolibro.abrirEdicion(editionId)) ?? false;
+    } catch (fallo) {
+      avisarDeFallo(fallo);
+    }
+  }
+  $effect(() => {
+    const vivo = narradorInstancia?.estado.estado === 'hablando';
+    if (vivo || reproductor?.sonando) Audiolibros?.audiolibro.pausar();
+  });
 
   // La pantalla anterior permanece hasta que el módulo de destino puede pintarse.
   let destinoContenido = $state<Destino | 'buscar'>('inicio');
@@ -487,27 +514,33 @@
     const pedido = destino;
     let vigente = true;
     const carga =
-      pedido === 'perfil' && !Perfil
-        ? cargarPerfil().then((m) => {
-            Perfil = m.default;
+      pedido === 'biblioteca' && !Biblioteca
+        ? cargarBiblioteca().then((m) => {
+            Biblioteca = m.default;
           })
-        : pedido === 'lector' && !Lector
-          ? cargarLector().then((m) => {
-              Lector = m.default;
+        : pedido === 'perfil' && !Perfil
+          ? cargarPerfil().then((m) => {
+              Perfil = m.default;
             })
-          : pedido === 'buscar' && !Buscador
-            ? cargarBuscador().then((m) => {
-                Buscador = m.default;
+          : pedido === 'lector' && !Lector
+            ? cargarLector().then((m) => {
+                Lector = m.default;
               })
-            : pedido === 'estudio' && !Estudio
-              ? cargarEstudio().then((m) => {
-                  Estudio = m.default;
+            : pedido === 'buscar' && !Buscador
+              ? cargarBuscador().then((m) => {
+                  Buscador = m.default;
                 })
-              : pedido === 'ajustes' && !Ajustes
-                ? cargarAjustes().then((m) => {
-                    Ajustes = m.default;
+              : pedido === 'estudio' && !Estudio
+                ? cargarEstudio().then((m) => {
+                    Estudio = m.default;
                   })
-                : null;
+                : pedido === 'audiolibros' && !Audiolibros
+                  ? cargarAudiolibros().then(conAudiolibros)
+                  : pedido === 'ajustes' && !Ajustes
+                    ? cargarAjustes().then((m) => {
+                        Ajustes = m.default;
+                      })
+                    : null;
     if (carga) {
       void carga
         .then(() => {
@@ -579,6 +612,13 @@
   /** Avance de la importación en curso. Nulo cuando no hay ninguna. */
   /** La obra que el foco de la biblioteca tiene encima, para su ficha. */
   let enfocada = $state<BrowseItem | null>(null);
+  /** El libro elegido para preparar su audio desde su ficha, esté abierto o no. */
+  let libroParaAudio = $state<{ editionId: string; title: string } | null>(null);
+  // Al abrir otro libro, el preparador vuelve a ser del que se lee.
+  $effect(() => {
+    void sesion?.editionId;
+    libroParaAudio = null;
+  });
 
   let avanceImportacion = $state<{
     processed: number;
@@ -662,6 +702,15 @@
   let lectorPrincipal = $state<ReaderView | undefined>();
   let mostrarSolicitudHub = $state(false);
   let ubicacionActual = $state<Locator | null>(null);
+  /**
+   * Por dónde va el libro abierto, para los paneles que lo enseñan. `ultimaPosicion` no avisa
+   * al cambiar, a propósito: es de donde parte el lector al montarse. Lo que avisa es
+   * `ubicacionActual`, que se mueve con ella.
+   */
+  const dondeVa = $derived.by(() => {
+    void ubicacionActual;
+    return sesion ? (ultimaPosicion.get(sesion.fileId) ?? null) : null;
+  });
   let resumenPosicion = $state<{
     capitulo: string | null;
     porcentaje: number | null;
@@ -693,6 +742,24 @@
    */
   let reproductor = $state<ReproductorDePreparado | null>(null);
 
+  /** Con qué se lee en voz alta, según las preferencias. */
+  const conQueLeer = () => ({
+    interfaz: idiomaActual(),
+    guardada: texto('voice_name') || null,
+    locutores: texto('announcer_voices'),
+    proveedor: texto('voice_provider', 'local'),
+    // Sin anfitrión no hay servicio, y el panel lo dice en lugar de ofrecer
+    // botones que no harían nada.
+    hayServicio: texto('speech_host').trim().length > 0
+  });
+
+  /**
+   * La voz con la que se prepara el audio. Con los locutores no se manda ninguna: el
+   * runtime elige la que corresponde al idioma de cada libro.
+   */
+  const vozParaPreparar = () =>
+    texto('voice_provider') === 'neural' ? texto('voice_name') || null : null;
+
   async function asegurarVoz(): Promise<{
     narrador: typeof tipoNarrador;
     reproductor: ReproductorDePreparado;
@@ -700,15 +767,7 @@
     if (!narradorInstancia) {
       const { narrador } = await cargarVoz();
       narradorInstancia = narrador;
-      const guardado = texto('voice_provider', 'local');
-      const proveedorDeVoz: OrigenDeVoz =
-        guardado === 'remote' ? 'remote' : guardado === 'neural' ? 'neural' : 'local';
-      narrador.preferir({
-        interfaz: idiomaActual(),
-        guardada: texto('voice_name') || null,
-        proveedor: proveedorDeVoz,
-        hayServicio: texto('speech_host').trim().length > 0
-      });
+      narrador.preferir(conQueLeer());
     }
     if (!reproductor) {
       const { ReproductorDePreparado: Ctor } = await cargarReproductor();
@@ -888,12 +947,6 @@
   let revisionDeRaices = $state<AvailabilityReport | null>(null);
   // Inicio
   let enCurso = $state<BrowsePage>(VACIA);
-  /**
-   * La obra del documento abierto, tal como se eligió. La tarjeta lateral la
-   * necesita cuando lo abierto todavía no cuenta como empezado (no llega al 1 %)
-   * y no está en `enCurso`: sin ella decía el título de otro libro.
-   */
-  let obraAbierta = $state<BrowseItem | null>(null);
   let novedades = $state<BrowsePage>(VACIA);
   /** Las filas de Inicio de esta visita. */
   let filasDeInicio = $state<HomeRow[]>([]);
@@ -916,7 +969,7 @@
   let notas = $state<Note[]>([]);
   let notaAbierta = $state<Note | null>(null);
   let retroenlaces = $state<Note[]>([]);
-  let vistaDeEstudio = $state(vistasGuardadas.vistaDeEstudio ?? 'notas');
+  let vistaDeEstudio = $state(vistasGuardadas.vistaDeEstudio ?? 'hoy');
 
   function estadoVistasActual() {
     return {
@@ -935,6 +988,7 @@
             label: estanteriaActiva.label
           }
         : null,
+      autor: autorAbierto ?? undefined,
       plegada,
       seccionDeAjustes,
       vistaDeEstudio,
@@ -1100,6 +1154,15 @@
   }
 
   onMount(() => {
+    // Lo siguiente que se abre casi siempre es la biblioteca.
+    setTimeout(() => {
+      void cargarBiblioteca()
+        .then((m) => {
+          Biblioteca = m.default;
+        })
+        // Si falla, se vuelve a pedir al abrirla, que es donde se puede decir.
+        .catch(() => {});
+    }, 300);
     let unlisten: (() => void) | undefined;
     let unlistenImportacion: (() => void) | undefined;
     let unlistenFinal: (() => void) | undefined;
@@ -1110,6 +1173,7 @@
     let unlistenModelo: (() => void) | undefined;
     let unlistenModeloFinal: (() => void) | undefined;
     let unlistenHub: (() => void) | undefined;
+    let unlistenSuite: (() => void) | undefined;
 
     void (async () => {
       try {
@@ -1133,7 +1197,12 @@
         const orden = ordenGuardado(texto('library_sort', 'addedAt:desc'));
         if (orden) consultaDeBiblioteca = { ...consultaDeBiblioteca, ...orden };
         const forma = texto('library_view', 'cuadricula');
-        if (forma === 'cuadricula' || forma === 'mosaico' || forma === 'lista') {
+        if (
+          forma === 'cuadricula' ||
+          forma === 'mosaico' ||
+          forma === 'lista' ||
+          forma === 'librero'
+        ) {
           vistaBiblioteca = forma;
         }
         // Si se cerró leyendo, se vuelve al libro: el runtime lo abre en el
@@ -1149,6 +1218,7 @@
               sesion = abierta;
               objetivo = null;
               destino = 'lector';
+              void ofrecerElTelefono(abierta);
             })
             .catch(() => {});
         }
@@ -1250,6 +1320,10 @@
         ).iniciarSolicitudHub(() => {
           mostrarSolicitudHub = true;
         });
+        // Órdenes del tablero de NB Hub y resultados de Spotlight NB (contrato de la suite).
+        unlistenSuite = await escucharEvento<PeticionSuite>('suite:peticion', (p) => {
+          void atenderPeticionSuite(p);
+        });
       } catch {
         // Sin bus, la interfaz responde igual a lo que el usuario hace; lo que
         // pierde es enterarse sola de lo que pasa por detrás.
@@ -1277,8 +1351,23 @@
       unlistenModeloFinal?.();
       unlistenCambios?.();
       unlistenHub?.();
+      unlistenSuite?.();
     };
   });
+
+  /** Atiende lo que pide NB Hub: abrir un libro, un pasaje o buscar en la biblioteca. */
+  async function atenderPeticionSuite(p: PeticionSuite) {
+    if (p.tipo === 'buscar') {
+      if (destino !== 'buscar') destinoAntesDeBuscar = destino;
+      consultaGlobal = p.texto;
+      destino = 'buscar';
+      return;
+    }
+    const { interpretarRutaSuite } = await import('$core/ipc/hub');
+    const d = interpretarRutaSuite(p.ruta);
+    if (!d) return;
+    await abrirResultado(d.fileId, d.tipo === 'pasaje' ? (d.locator as Locator) : undefined);
+  }
 
   /** Abre una estantería: es un filtro de la biblioteca, no otra pantalla. */
   function abrirEstanteria(estanteria: Shelf) {
@@ -1288,6 +1377,14 @@
     consultaDeBiblioteca = { ...consultaDeBiblioteca, filter: filtro };
     menuAbierto = null;
     pestanaBiblioteca = 'libros';
+    destino = 'biblioteca';
+  }
+
+  /** Abre la página de un autor, como un artista en NB Sound. */
+  function abrirAutor(nombre: string) {
+    autorAbierto = nombre;
+    menuAbierto = null;
+    pestanaBiblioteca = 'autores';
     destino = 'biblioteca';
   }
 
@@ -1549,14 +1646,9 @@
     if (temas.has('obras') || temas.has('progreso') || temas.has('colecciones')) {
       // La biblioteca solo vuelve a pedir si está montada; si no, al montarse ya
       // pide la página entera.
-      if (
-        !cambios.portadasRecuperadas ||
-        cambios.ediciones.size > 0 ||
-        temas.has('progreso') ||
-        temas.has('colecciones')
-      ) {
-        recargaDeBiblioteca += 1;
-      }
+      // También al recuperar portadas: la página que se está viendo se pidió sin ellas, y
+      // no basta con cambiar la dirección de unas imágenes que no llegó a pintar.
+      recargaDeBiblioteca += 1;
       if (destino === 'inicio') void refrescarInicio();
       else inicioDesfasado = true;
     }
@@ -1724,17 +1816,39 @@
         division = abrirEnSecundaria(division, item.fileId);
       } else {
         sesion = await openDocument(item.fileId);
-        obraAbierta = item;
         // El salto pendiente era de otro documento. Sin soltarlo, abrir un libro
         // después de saltar a un resultado de búsqueda le aplicaba al nuevo la
         // posición del anterior: un PDF se abría en la página 11 con el rótulo
         // "Sección 6" del libro de antes.
         objetivo = null;
+        void ofrecerElTelefono(sesion);
       }
       destino = 'lector';
     } catch (e) {
       avisarDeFallo(e);
     }
+  }
+
+  /**
+   * Si un teléfono va más adelante en el libro que se acaba de abrir, lo dice y
+   * ofrece saltar. Cada dispositivo guarda su posición y ninguna pisa a la otra,
+   * así que se pregunta en lugar de mover la lectura (ADR-016).
+   */
+  async function ofrecerElTelefono(abierta: SessionInfo) {
+    const otra = await mobilePosition(abierta.editionId).catch(() => null);
+    if (!otra || sesion?.fileId !== abierta.fileId) return;
+    notificar.ofrecer(
+      T.avisos.telefonoAdelante
+        .replace('{nombre}', otra.nombre)
+        .replace('{p}', String(porcentajeLeido(otra.progresion) ?? 0)),
+      {
+        texto: T.avisos.irAhi,
+        // El aviso puede seguir a la vista con otro libro ya abierto.
+        hacer: () => {
+          if (sesion?.fileId === abierta.fileId) objetivo = otra.locator;
+        }
+      }
+    );
   }
 
   function nuevaSemilla(): number {
@@ -2130,6 +2244,7 @@
   }) {
     avanceDeModelo = null;
     if (outcome === 'installed') notificar.exito(T.avisos.modeloInstalado);
+    void narradorInstancia?.repasar();
     if (outcome === 'cancelled') notificar.informacion(T.avisos.modeloCancelado);
     if (outcome === 'needsConsent' && host) {
       modeloPideAutorizar = host;
@@ -2180,6 +2295,7 @@
     falloDeModelo = null;
     try {
       await uninstallAiModel(id);
+      void narradorInstancia?.repasar();
       await refrescarModelos();
       notificar.exito(T.avisos.modeloQuitado);
     } catch (e) {
@@ -2785,7 +2901,7 @@
   {/snippet}
 
   {#snippet navegacion()}
-    {#each [{ titulo: T.carcasa.grupoExplorar, destinos: ['inicio'] }, { titulo: T.carcasa.grupoBiblioteca, destinos: ['biblioteca', 'perfil'] }, { titulo: T.carcasa.grupoExperiencias, destinos: ['estudio'] }] as grupo (grupo.titulo)}
+    {#each [{ titulo: T.carcasa.grupoExplorar, destinos: ['inicio'] }, { titulo: T.carcasa.grupoBiblioteca, destinos: ['biblioteca', 'perfil'] }, { titulo: T.carcasa.grupoExperiencias, destinos: ['audiolibros', 'estudio'] }] as grupo (grupo.titulo)}
       <section class="nb-nav-seccion">
         <p class="nb-nav-rotulo" class:nb-nav-rotulo-oculto={plegadaVisible}>{grupo.titulo}</p>
         <div class="nb-nav-lista">
@@ -3095,6 +3211,9 @@
               {composicion}
               {objetivo}
               sonandoEn={reproductor?.sonandoEn ?? null}
+              audio={reproductor}
+              escenario={texto('narrator_stage', '')}
+              alCambiarEscenario={(valor) => void guardarPreferencia('narrator_stage', valor)}
               desde={ultimaPosicion.get(sesion.fileId) ?? null}
               alMoverse={(l) => {
                 if (sesion) {
@@ -3213,7 +3332,7 @@
           {colecciones}
           alAbrirEdicion={(fileId) => void abrirResultado(fileId)}
           alSaltar={(fileId, locator) => void abrirResultado(fileId, locator)}
-          alElegirAutor={(autor) => abrirEstanteria(autor)}
+          alElegirAutor={(autor) => abrirAutor(autor.key)}
           alElegirSerie={(serie) => abrirEstanteria(serie)}
           alElegirColeccion={(col) => abrirColeccion(col)}
           alCerrar={() => (destino = destinoAntesDeBuscar)}
@@ -3225,69 +3344,86 @@
           {preferencias}
           alCambiarNombre={(nombre) => guardarPreferencia('profile_name', nombre)}
           alAbrirBiblioteca={() => (destino = 'biblioteca')}
+          alAbrirAutor={abrirAutor}
         />
       {/if}
     {:else if destinoContenido === 'biblioteca'}
-      <LibraryView
-        cargar={browseLibrary}
-        bind:consulta={consultaDeBiblioteca}
-        bind:pagina={paginaDeBiblioteca}
-        bind:pestana={pestanaBiblioteca}
-        porPagina={porPaginaBiblioteca}
-        modo={vistaBiblioteca}
-        facetas={facetasDeBiblioteca}
-        {colecciones}
-        cargarEstanterias={libraryShelves}
-        cargarPortadasSeries={librarySeriesCovers}
-        buscarFotosAutores={authorPhotosLookup}
-        alAbrirAjustes={() => {
-          seccionDeAjustes = 'permisos';
-          destino = 'ajustes';
-        }}
-        alActivarFotosAutores={async () => {
-          // Enciende la preferencia, concede Wikimedia, purga las búsquedas
-          // fallidas (en el runtime) y sube `recargaDeBiblioteca`.
-          await guardarPreferencia('author_photos', true);
-        }}
-        alElegirEstanteria={seleccionarEstanteria}
-        alCrearColeccion={crearColeccion}
-        alCrearColeccionYDevolver={crearColeccionYDevolver}
-        alAsignarColecciones={asignarColecciones}
-        pertenenciaColecciones={coleccionesDeLaEdicion}
-        alRenombrarColeccion={renombrarColeccion}
-        alBorrarColeccion={borrarColeccion}
-        alEliminarLote={eliminarLote}
-        alLimpiarDuplicados={limpiarDuplicados}
-        alCambiarOrden={(criterio, ascendente) =>
-          void guardarPreferencia('library_sort', `${criterio}:${ascendente ? 'asc' : 'desc'}`)}
-        estanteriaActiva={estanteriaActiva?.label ?? coleccionActiva?.name ?? null}
-        alQuitarEstanteria={quitarEstanteria}
-        alCambiarPagina={(n) => {
-          // Se aplica antes de guardarlo: escribir en el disco tarda, y esperar
-          // a que vuelva dejaría el control sin responder al pulsarlo.
-          porPaginaBiblioteca = n;
-          void guardarPreferencia('library_page_size', n);
-        }}
-        alCambiarModo={(m) => {
-          vistaBiblioteca = m;
-          void guardarPreferencia('library_view', m);
-        }}
-        alAbrir={(item) => void abrir(item)}
-        recarga={recargaDeBiblioteca}
-        seleccionadaId={enfocada?.editionId ?? null}
-        alActualizar={(item) => {
-          if (enfocada?.editionId === item.editionId) enfocada = item;
-        }}
-        alSeleccionar={(item) => {
-          enfocada = item;
-          // Cambiar de obra trae sus propuestas y borra lo que se estaba
-          // mirando de la anterior: enseñar candidatos de otro libro sería peor
-          // que no enseñar ninguno.
-          candidatos = [];
-          errorEnLinea = null;
-          void refrescarPropuestas(item.editionId);
-        }}
-      />
+      {#if Biblioteca}
+        <Biblioteca
+          cargar={browseLibrary}
+          bind:consulta={consultaDeBiblioteca}
+          bind:pagina={paginaDeBiblioteca}
+          bind:pestana={pestanaBiblioteca}
+          porPagina={porPaginaBiblioteca}
+          modo={vistaBiblioteca}
+          facetas={facetasDeBiblioteca}
+          {colecciones}
+          cargarEstanterias={libraryShelves}
+          cargarPortadasSeries={librarySeriesCovers}
+          buscarFotosAutores={authorPhotosLookup}
+          alAbrirAjustes={() => {
+            seccionDeAjustes = 'permisos';
+            destino = 'ajustes';
+          }}
+          alActivarFotosAutores={async () => {
+            // Enciende la preferencia, concede Wikimedia, purga las búsquedas
+            // fallidas (en el runtime) y sube `recargaDeBiblioteca`.
+            await guardarPreferencia('author_photos', true);
+          }}
+          alElegirEstanteria={seleccionarEstanteria}
+          bind:autorAbierto
+          cargarAutor={libraryAuthor}
+          alCrearColeccion={crearColeccion}
+          alCrearColeccionYDevolver={crearColeccionYDevolver}
+          alAsignarColecciones={asignarColecciones}
+          pertenenciaColecciones={coleccionesDeLaEdicion}
+          alRenombrarColeccion={renombrarColeccion}
+          alBorrarColeccion={borrarColeccion}
+          alEliminarLote={eliminarLote}
+          alLimpiarDuplicados={limpiarDuplicados}
+          alCambiarOrden={(criterio, ascendente) =>
+            void guardarPreferencia('library_sort', `${criterio}:${ascendente ? 'asc' : 'desc'}`)}
+          estanteriaActiva={estanteriaActiva?.label ?? coleccionActiva?.name ?? null}
+          alQuitarEstanteria={quitarEstanteria}
+          alCambiarPagina={(n) => {
+            // Se aplica antes de guardarlo: escribir en el disco tarda, y esperar
+            // a que vuelva dejaría el control sin responder al pulsarlo.
+            porPaginaBiblioteca = n;
+            void guardarPreferencia('library_page_size', n);
+          }}
+          alCambiarModo={(m) => {
+            vistaBiblioteca = m;
+            void guardarPreferencia('library_view', m);
+          }}
+          librero={texto('library_shelf', '')}
+          alCambiarLibrero={(valor) => void guardarPreferencia('library_shelf', valor)}
+          alAbrir={(item) => void abrir(item)}
+          recarga={recargaDeBiblioteca}
+          seleccionadaId={enfocada?.editionId ?? null}
+          alActualizar={(item) => {
+            if (enfocada?.editionId === item.editionId) enfocada = item;
+          }}
+          alSeleccionar={(item) => {
+            enfocada = item;
+            // Cambiar de obra trae sus propuestas y borra lo que se estaba
+            // mirando de la anterior: enseñar candidatos de otro libro sería peor
+            // que no enseñar ninguno.
+            candidatos = [];
+            errorEnLinea = null;
+            void refrescarPropuestas(item.editionId);
+          }}
+        />
+      {/if}
+    {:else if destinoContenido === 'audiolibros'}
+      {#if Audiolibros}
+        <Audiolibros.AudiolibrosView
+          bind:escuchando={escuchandoAudiolibro}
+          alPreparar={() => alternarMenu('audiolibros', true)}
+          alLeer={(fileId, locator) => void abrirFuenteDeEstudio(fileId, locator)}
+          escenario={texto('narrator_stage', '')}
+          alCambiarEscenario={(valor) => void guardarPreferencia('narrator_stage', valor)}
+        />
+      {/if}
     {:else if destinoContenido === 'estudio'}
       {#if Estudio}
         <Estudio
@@ -3384,6 +3520,10 @@
           alCambiarVista={(id) => {
             vistaDeEstudio = id;
           }}
+          alCambiarTarjetas={() =>
+            void cuentasDeEstudio()
+              .then((c) => (cuentasDeTarjetas = c))
+              .catch(avisarDeFallo)}
           anotaciones={anotacionesDeLaBiblioteca}
           clase={claseDeAnotacion}
           alFiltrar={(nueva) => (claseDeAnotacion = nueva)}
@@ -3446,7 +3586,11 @@
         <Ajustes
           {preferencias}
           esquemaOscuro={oscuroDelSistema}
-          alCambiar={(clave, valor) => void guardarPreferencia(clave, valor)}
+          alCambiar={(clave, valor) => guardarPreferencia(clave, valor)}
+          alOirVoz={() => {
+            narradorInstancia?.parar();
+            reproductor?.pausar();
+          }}
           {diagnostico}
           {diagnosticoGuardado}
           alPrepararDiagnostico={() => void prepararDiagnostico()}
@@ -3498,6 +3642,7 @@
           alDescargarModelo={(id, host) => void descargarModelo(id, host)}
           alAutorizarModelo={(host) => void autorizarModeloYSeguir(host)}
           alCancelarModelo={() => void cancelAiModelInstall().catch(avisarDeFallo)}
+          alMedirModelo={() => void refrescarModelos()}
           alQuitarModelo={(id) => void quitarModelo(id)}
           {ia}
           alIa={(accion, secreto) => void accionDeIa(accion, secreto)}
@@ -3521,6 +3666,8 @@
         }}
         alIrABiblioteca={() => (destino = 'biblioteca')}
         alImportar={() => alternarMenu('importar', true)}
+        alVerHistorial={() => (destino = 'perfil')}
+        nombre={texto('profile_name')}
       />
     {:else}
       <EmptyState icono="informacion" mensaje={T.carcasa.sinIteracion} />
@@ -3545,20 +3692,26 @@
           <P.MapaDelLibro
             entradas={sesion.navigation.entries}
             {anotaciones}
-            actual={ultimaPosicion.get(sesion.fileId) ?? sesion.locator}
+            actual={dondeVa ?? sesion.locator}
             alSaltar={(locator) => (objetivo = locator)}
           />
-          {#if sesion.capabilities.textExtraction}
-            <P.NombresDelLibro
-              fileId={sesion.fileId}
-              alSaltar={(locator) => (objetivo = locator)}
-            />
-          {/if}
           <P.OutlinePanel
             entradas={sesion.navigation.entries}
-            actual={ultimaPosicion.get(sesion.fileId) ?? sesion.locator}
+            actual={dondeVa ?? sesion.locator}
             alSaltar={(locator) => (objetivo = locator)}
           />
+        {/await}
+      </Panel>
+    {:else if destino === 'lector' && sesion && panelDelLector === 'mundo'}
+      <Panel titulo={T.paneles.mundo} alCerrar={() => lectorPrincipal?.cerrarPanel()}>
+        {#await cargarPanelesDelLector() then P}
+          {#key sesion.fileId}
+            <P.MundoDelLibro
+              fileId={sesion.fileId}
+              posicion={(dondeVa ?? sesion.locator).locations.totalProgression ?? 0}
+              alSaltar={(locator) => (objetivo = locator)}
+            />
+          {/key}
         {/await}
       </Panel>
     {:else if destino === 'lector' && sesion && panelDelLector === 'anotaciones'}
@@ -3618,31 +3771,46 @@
             narracion={n.estado}
             alAlternar={() => {
               rep.pausar();
-              n.alternar(lectorPrincipal?.bloqueParaNarrar() ?? 0);
+              if (lectorPrincipal) lectorPrincipal.narrar();
+              else n.alternar();
             }}
             alParar={() => n.parar()}
             alElegirVoz={(id) => {
               n.elegirVoz(id);
-              void guardarPreferencia('voice_name', id);
+              if (n.declaracion.id === 'locutores') {
+                void guardarPreferencia('announcer_voices', n.locutores);
+              } else {
+                void guardarPreferencia('voice_name', id);
+              }
             }}
             alCambiarVelocidad={(valor) => n.cambiarVelocidad(valor)}
+            alElegirOrigen={() => {
+              seccionDeAjustes = 'voz';
+              destino = 'ajustes';
+            }}
+          />
+          <P.AjustesDelNarrador
+            guardado={texto('narrator_stage', '')}
+            paginasFijas={lectorPrincipal ? !lectorPrincipal.fluye() : false}
+            alCambiar={(valor: string) => void guardarPreferencia('narrator_stage', valor)}
           />
           <!--
             Y debajo, preparar el capítulo. Va aquí y no en un destino
             propio porque es de la voz: es la forma de escuchar en un equipo que no
-            narra en directo. Solo con la voz de aquí dentro elegida: con la del
+            narra en directo. Solo con las voces de este equipo: con la del
             sistema no hay nada que preparar, y con la de un servicio prepararlo
             sería mandar el libro entero por la red sin que nadie lo haya pedido.
           -->
-          {#if texto('voice_provider', 'local') === 'neural' && paraEstudiar}
+          {#if ['neural', 'announcer'].includes(texto('voice_provider')) && paraEstudiar}
             <P.AudioPanel
               editionId={sesion.editionId}
               titulo={sesion.title ?? ''}
               entradas={sesion.navigation.entries}
               actual={paraEstudiar.locator}
-              voz={texto('voice_name') || null}
+              voz={vozParaPreparar()}
               reproductor={rep}
               alAbrirPreparador={async () => {
+                libroParaAudio = null;
                 destino = 'biblioteca';
                 await tick();
                 alternarMenu('audiolibros', true);
@@ -3738,6 +3906,10 @@
           <Ficha
             item={enfocada}
             alAbrir={(item) => void abrir(item)}
+            alPrepararAudio={(item) => {
+              libroParaAudio = { editionId: item.editionId, title: item.title };
+              alternarMenu('audiolibros', true);
+            }}
             {candidatos}
             {buscandoEnLinea}
             {errorEnLinea}
@@ -3770,19 +3942,24 @@
   {/snippet}
 
   {#snippet barraInferior()}
-    {#if sesion}
+    {#if destino !== 'lector' && Audiolibros?.audiolibro.libro}
+      <Audiolibros.BarraAudiolibro
+        alAbrirVista={() => {
+          escuchandoAudiolibro = true;
+          destino = 'audiolibros';
+        }}
+      />
+    {:else if sesion}
       {@const loc = ubicacionActual ?? sesion.locator}
-      {@const progresoActual =
-        loc.locations.totalProgression ??
-        loc.locations.progression ??
-        obraAbierta?.progression ??
-        null}
+      {@const enVivo = (narradorInstancia?.estado.estado ?? 'parada') !== 'parada'}
+      {@const audioDelLector = !enVivo && reproductor?.preparado ? reproductor : null}
+      {@const progresoActual = loc.locations.totalProgression ?? loc.locations.progression ?? null}
       {#await import('$ui/BarraLectura.svelte') then { default: BarraLectura }}
         <BarraLectura
-          titulo={obraAbierta?.title ?? sesion.title}
-          autor={obraAbierta?.authors ?? null}
+          titulo={sesion.title}
+          autor={sesion.authors}
           editionId={sesion.editionId}
-          tienePortada={Boolean(obraAbierta?.coverPath)}
+          tienePortada={sesion.hasCover}
           progreso={progresoActual}
           porcentajeExplicito={resumenPosicion?.porcentaje ?? null}
           capitulo={resumenPosicion?.capitulo ??
@@ -3792,8 +3969,11 @@
               ? `${T.lector.pagina} ${loc.locations.position}`
               : null)}
           enLector={destino === 'lector'}
-          vozActiva={narradorInstancia ? narradorInstancia.estado.estado !== 'parada' : false}
-          vozPausada={narradorInstancia?.estado.estado === 'pausada'}
+          vozActiva={audioDelLector !== null ||
+            (narradorInstancia ? narradorInstancia.estado.estado !== 'parada' : false)}
+          vozPausada={audioDelLector
+            ? !audioDelLector.sonando
+            : narradorInstancia?.estado.estado === 'pausada'}
           velocidadLectura={(narradorInstancia?.estado.velocidad ?? 1) * 180}
           alAbrirLector={() => (destino = 'lector')}
           alAbrirIndice={async () => {
@@ -3805,9 +3985,9 @@
           alCrearMarcador={async () => {
             if (!sesion) return;
             try {
-              await createBookmark(sesion.fileId);
+              const cual = await ponerMarcador(sesion.fileId);
               await refrescarAnotaciones();
-              notificar.exito(T.avisos.marcadorPuesto);
+              notificar.exito(T.avisos[cual]);
             } catch (e) {
               avisarDeFallo(e);
             }
@@ -3818,8 +3998,9 @@
               await tick();
             }
             const { narrador: n, reproductor: rep } = await asegurarVoz();
-            rep.pausar();
-            n.alternar(lectorPrincipal?.bloqueParaNarrar() ?? 0);
+            if (audioDelLector) return rep.alternar();
+            if (lectorPrincipal) lectorPrincipal.narrar();
+            else n.alternar();
           }}
           alRetrocederVoz={narradorInstancia ? () => narradorInstancia?.saltarTramo(-1) : undefined}
           alAvanzarVoz={narradorInstancia ? () => narradorInstancia?.saltarTramo(1) : undefined}
@@ -3828,6 +4009,7 @@
             n.cambiarVelocidad(Number((ppm / 180).toFixed(2)));
           }}
           alAbrirAudiolibros={async () => {
+            libroParaAudio = null;
             if (destino === 'lector') {
               destino = 'biblioteca';
               await tick();
@@ -3861,28 +4043,30 @@
   >
     {#await cargarMenus() then M}
       <M.AudiolibrosPanel
-        libro={sesion
+        libro={sesion && (libroParaAudio ?? sesion).editionId === sesion.editionId
           ? {
               editionId: sesion.editionId,
               title: sesion.title ?? TITULOS.lector,
               navegacion: sesion.navigation.entries
             }
-          : enfocada
-            ? { editionId: enfocada.editionId, title: enfocada.title, navegacion: [] }
+          : (libroParaAudio ?? enfocada)
+            ? {
+                editionId: (libroParaAudio ?? enfocada)!.editionId,
+                title: (libroParaAudio ?? enfocada)!.title,
+                abierto: false
+              }
             : null}
+        empezarPorElLibro={libroParaAudio !== null}
         coleccion={coleccionActiva ? { id: coleccionActiva.id, name: coleccionActiva.name } : null}
         {colecciones}
         cargarSeries={libraryShelves}
-        voz={texto('voice_name') || null}
+        voz={vozParaPreparar()}
         alVerPreparados={() => {
-          consultaDeBiblioteca = {
-            ...consultaDeBiblioteca,
-            filter: { kind: 'audiobook' },
-            offset: 0
-          };
-          destino = 'biblioteca';
+          escuchandoAudiolibro = false;
+          destino = 'audiolibros';
           menuAbierto = null;
         }}
+        alEscuchar={(editionId) => void escucharLibro(editionId)}
       />
     {/await}
   </Cajon>

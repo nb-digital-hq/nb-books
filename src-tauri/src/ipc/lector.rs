@@ -37,7 +37,7 @@ use crate::AppState;
 #[tauri::command(async)]
 pub fn open_document(state: State<'_, AppState>, file_id: String) -> NbResult<SessionInfo> {
     let sesion = state.sessions.open(&state.db, &state.readers, &file_id)?;
-    let info = sesion.info().clone();
+    let info = sesion.info_al_dia()?;
 
     /*
      * Lo que se abre y todavía no se puede buscar pasa delante de todo, y no
@@ -168,54 +168,75 @@ pub fn reading_pace(
     crate::reader::progress::ritmo(&conn, &edition_id)
 }
 
-/// Los nombres del libro abierto, con dónde aparece cada uno.
+/// Quién sale en el libro abierto, dónde y con quién se cruza.
 ///
-/// Local y sin IA: los nombres y sus primeros sitios salen del recorrido del texto,
-/// y [`entity_places`] le pregunta al índice de búsqueda por los de uno. No se
-/// guarda nada; se calcula la primera vez que se pide y vive lo que vive el
-/// documento abierto. Ver `entidades.rs`.
+/// Local y sin IA. **Hasta donde se ha leído**, salvo que se pida `whole`: lo que
+/// viene después no se nombra. El recorrido del texto se hace la primera vez y vive
+/// lo que vive el documento abierto. Ver `nb_books_lector::mundo`.
 ///
 /// # Errors
 ///
 /// - [`NbError::DocumentNotFound`] si ese documento no está abierto.
 /// - [`NbError::FormatUnsupported`] si no tiene texto.
 ///
-/// Cota: `entidades::MAXIMO_DE_NOMBRES` nombres, y `MAXIMO_DE_SITIOS` por nombre.
+/// Cota: `MAXIMO_DE_NOMBRES` nombres y `MAXIMO_DE_CRUCES` cruces.
 #[tauri::command(async)]
-pub fn book_entities(
+pub fn book_world(
     state: State<'_, AppState>,
     file_id: String,
-) -> NbResult<crate::entidades::EntityIndex> {
+    whole: bool,
+) -> NbResult<crate::mundo::BookWorld> {
     let sesion = state
         .sessions
         .get(&file_id)?
         .ok_or(NbError::DocumentNotFound)?;
-    sesion.entities()
+    sesion.world(whole)
 }
 
-/// Dónde aparece un nombre del libro abierto.
-///
-/// Se le pregunta al índice de búsqueda con una consulta de frase acotada a esta
-/// edición; si el libro no está indexado todavía, responde el recorrido del texto,
-/// y lo dice.
+/// Los pasajes donde sale un nombre del libro abierto, o donde coincide con otro.
 ///
 /// # Errors
 ///
-/// - [`NbError::DocumentNotFound`] si ese documento no está abierto.
-/// - [`NbError::StorageFailure`] si la base no responde.
+/// Los de [`book_world`].
 ///
-/// Cota: `entidades::MAXIMO_DE_SITIOS`.
+/// Cota: `mundo::MAXIMO_DE_PASAJES`.
 #[tauri::command(async)]
-pub fn entity_places(
+pub fn world_passages(
     state: State<'_, AppState>,
     file_id: String,
     name: String,
-) -> NbResult<crate::entidades::EntityPlaces> {
+    with: Option<String>,
+    whole: bool,
+) -> NbResult<Vec<crate::mundo::WorldPassage>> {
     let sesion = state
         .sessions
         .get(&file_id)?
         .ok_or(NbError::DocumentNotFound)?;
-    sesion.entity_places(&name)
+    sesion.world_passages(&name, with.as_deref(), whole)
+}
+
+/// Corrige un nombre del libro abierto y devuelve cómo queda su mundo.
+///
+/// # Errors
+///
+/// - Los de [`book_world`].
+/// - [`NbError::Internal`] si el nombre está vacío o se une a sí mismo.
+///
+/// Cota: la de [`book_world`].
+#[tauri::command(async)]
+pub fn change_book_name(
+    state: State<'_, AppState>,
+    file_id: String,
+    name: String,
+    change: crate::mundo::NameChange,
+    whole: bool,
+) -> NbResult<crate::mundo::BookWorld> {
+    let sesion = state
+        .sessions
+        .get(&file_id)?
+        .ok_or(NbError::DocumentNotFound)?;
+    sesion.change_name(&name, &change)?;
+    sesion.world(whole)
 }
 
 /// La narración que trae el propio libro para un capítulo, si la trae.
@@ -317,12 +338,13 @@ pub fn locator_for_selection(
     state: State<'_, AppState>,
     file_id: String,
     quote: String,
+    before: Option<String>,
 ) -> NbResult<Locator> {
     let sesion = state
         .sessions
         .get(&file_id)?
         .ok_or(NbError::DocumentNotFound)?;
-    sesion.locator_for_quote(&quote)
+    sesion.locator_for_selection(&quote, before.as_deref().unwrap_or_default())
 }
 
 /// Crea una anotación anclada a un Locator.

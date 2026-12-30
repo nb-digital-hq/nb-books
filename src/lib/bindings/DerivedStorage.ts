@@ -34,4 +34,9 @@ percentOfDocuments: number,
 /**
  * El presupuesto vigente, para que el número de arriba se lea solo.
  */
-budgetPercent: number, };
+budgetPercent: number, 
+/**
+ * Lo que se puede derivar siempre, por pequeña que sea la biblioteca:
+ * [`PISO_DERIVADO`].
+ */
+floorBytes: number, };

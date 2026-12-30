@@ -97,7 +97,39 @@ pub struct DerivedStorage {
     pub percent_of_documents: f64,
     /// El presupuesto vigente, para que el número de arriba se lea solo.
     pub budget_percent: f64,
+    /// Lo que se puede derivar siempre, por pequeña que sea la biblioteca:
+    /// [`PISO_DERIVADO`].
+    #[ts(type = "number")]
+    pub floor_bytes: u64,
 }
+
+impl DerivedStorage {
+    /// Cuánto puede ocupar lo derivado: el porcentaje elegido, o el piso si es mayor.
+    #[must_use]
+    pub fn tope(&self) -> u64 {
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss
+        )]
+        let por_ciento = (self.documents_bytes as f64 * self.budget_percent / 100.0) as u64;
+        por_ciento.max(self.floor_bytes)
+    }
+
+    /// Si caben `mas` bytes. Sin documentos no hay nada que acotar.
+    #[must_use]
+    pub fn caben(&self, mas: u64) -> bool {
+        self.documents_bytes == 0 || self.derived_bytes.saturating_add(mas) < self.tope()
+    }
+}
+
+/// Lo que se puede derivar sea cual sea el tamaño de la biblioteca: 2 GiB.
+///
+/// El presupuesto es un porcentaje de lo que ocupan los libros, y en una biblioteca
+/// pequeña no da ni para la base vacía: con doce novelas en EPUB el índice se paraba
+/// antes del primer libro y la búsqueda no encontraba nada. Con audio preparado, que
+/// pesa cientos de veces más que su texto, pasaba también en las medianas.
+pub const PISO_DERIVADO: u64 = 2 * 1024 * 1024 * 1024;
 
 /// El presupuesto de almacenamiento derivado, en tanto por ciento.
 ///
@@ -326,6 +358,7 @@ pub fn medir_almacenamiento(
         derived_bytes: derivado,
         percent_of_documents: porcentaje,
         budget_percent: presupuesto,
+        floor_bytes: PISO_DERIVADO,
     })
 }
 

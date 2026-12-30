@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { argumentosDe, comandosPedidos, montarPuente, vistaDeEstudio } from './puente';
+import { argumentosDe, comandosPedidos, llamadasA, montarPuente, vistaDeEstudio } from './puente';
 
 test.beforeEach(async ({ page }) => {
   await montarPuente(page);
@@ -175,6 +175,33 @@ test('una frase seleccionada con el ratón se resalta sola, no el párrafo enter
   await page.getByRole('button', { name: /Resaltar/i }).click();
   const creadas = (await llamadasA(page, 'locator_for_selection')) as Array<{ quote: string }>;
   expect(creadas.at(-1)?.quote).toBe('Macondo era entonces');
+});
+
+test('de una palabra que se repite se manda lo que lleva delante', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll('p')].find((e) =>
+      e.textContent?.startsWith('Macondo era entonces')
+    );
+    const texto = p?.firstChild;
+    if (!p || !texto) throw new Error('sin párrafo');
+    const rango = document.createRange();
+    rango.setStart(texto, 'Macondo era '.length);
+    rango.setEnd(texto, 'Macondo era entonces'.length);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(rango);
+    p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: /Resaltar/i }).click();
+  const creadas = (await llamadasA(page, 'locator_for_selection')) as Array<{
+    quote: string;
+    before: string;
+  }>;
+  expect(creadas.at(-1)?.quote).toBe('entonces');
+  expect(creadas.at(-1)?.before).toMatch(/Macondo era $/);
 });
 
 test('el flujo de abrir, mover el cursor y anotar se hace sin ratón', async ({ page }) => {
@@ -351,6 +378,7 @@ test('los ajustes se aplican al momento, sin reiniciar ni recargar', async ({ pa
     .not.toBe(antes);
 
   // Y el alto contraste, que cambia el esquema entero.
+  await page.getByRole('button', { name: 'Accesibilidad', exact: true }).click();
   await page.getByRole('switch', { name: 'Alto contraste' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
 });
@@ -556,7 +584,7 @@ test('el alto contraste conserva texto legible al cambiar de tema', async ({ pag
 
   // El alto contraste vive en Accesibilidad y las miniaturas en Apariencia: se
   // enciende allí y se mira aquí, que es el camino de quien lo usa.
-  await page.getByRole('button', { name: 'Apariencia', exact: true }).click();
+  await page.getByRole('button', { name: 'Accesibilidad', exact: true }).click();
   await page.getByRole('switch', { name: 'Alto contraste' }).click();
   await page.getByRole('button', { name: 'Apariencia', exact: true }).click();
 
@@ -864,7 +892,7 @@ test('lo que se anotó se ve sobre el texto, sin CSS.highlights y en su sitio ex
   expect(cajaAntes?.width).toBeGreaterThan(20);
 
   await page.keyboard.press('t');
-  const cuerpo = page.getByRole('slider', { name: 'Cuerpo' });
+  const cuerpo = page.getByRole('slider', { name: 'Tamaño de la letra' });
   await cuerpo.fill('24');
   await cuerpo.dispatchEvent('input');
   await page.keyboard.press('Escape');
@@ -1126,7 +1154,7 @@ test('la voz de un servicio se enciende, se configura y hay que autorizarla apar
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Voz y audiolibros', exact: true })
     .click();
 
   // De fábrica, ni servidor ni campos: la voz local no necesita ninguno.
@@ -1157,7 +1185,7 @@ test('la voz de un servicio se enciende, se configura y hay que autorizarla apar
   await expect(seccionDeVoz.getByRole('button', { name: 'Autorizar' })).toBeVisible();
 });
 
-test('una estantería se encuentra escribiendo, y acota la biblioteca', async ({ page }) => {
+test('un autor se encuentra escribiendo, y abre su página', async ({ page }) => {
   /*
    * La pregunta I8, respondida y conectada.
    *
@@ -1180,23 +1208,18 @@ test('una estantería se encuentra escribiendo, y acota la biblioteca', async ({
   await expect(page.getByRole('button', { name: /Jorge Luis Borges/i })).toBeVisible();
 
   // Escribir acota: es lo que hace que decenas de miles de autores quepan.
-  await page.getByRole('searchbox', { name: 'Filtrar autores' }).fill('borges');
-  await expect(page.getByRole('button', { name: /Gabriel García Márquez/i })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Jorge Luis Borges/i })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Filtrar autores' }).fill('García');
+  await expect(page.getByRole('button', { name: /Jorge Luis Borges/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Gabriel García Márquez/i })).toBeVisible();
 
-  // Y elegirlo acota la biblioteca, vuelve a Libros y dice cuál está puesto.
-  await page.getByRole('button', { name: /Jorge Luis Borges/i }).click();
-  await expect(page.getByRole('tab', { name: 'Libros', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
-  // El título dice qué filtro está puesto; la píldora ofrece volver a donde se estaba.
-  await expect(page.getByRole('heading', { name: /Jorge Luis Borges/i })).toBeVisible();
-  const volver = page.getByRole('button', { name: 'Quitar filtro' });
-  await expect(volver).toContainText('Volver a Autores');
+  // Y elegirlo abre su página, con sus libros, sin salir de Autores.
+  await page.getByRole('button', { name: /Gabriel García Márquez/i }).click();
+  await expect(page.getByRole('heading', { name: /Gabriel García Márquez/i })).toBeVisible();
+  await expect(page.locator('.nb-autor .nb-autor-tarjeta').first()).toBeVisible();
 
-  // Quitarla devuelve a la pestaña de origen (Autores), no a Libros.
-  await volver.click();
+  // Volver deja la lista donde estaba.
+  await page.getByRole('button', { name: 'Volver a Autores' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Filtrar autores' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Autores', exact: true })).toHaveAttribute(
     'aria-selected',
     'true'
@@ -1773,6 +1796,10 @@ test('marcar la posición se confirma en pantalla', async ({ page }) => {
   // pulsaba antes de que el lector escuchara, y ningún plazo recupera una tecla
   // perdida. Se arregló arriba, esperando a la barra del lector; el plazo se queda.
   await expect(page.getByText('Marcador puesto')).toBeVisible({ timeout: 15_000 });
+
+  // Otra vez en el mismo sitio no deja dos, y se dice.
+  await page.keyboard.press('b');
+  await expect(page.getByText('Ya tenías un marcador aquí')).toBeVisible();
 });
 
 test('un fallo del runtime se ve sin tener que abrir ningún panel', async ({ page }) => {
@@ -2039,6 +2066,39 @@ test('con la división abierta, una tecla mueve una sola mitad', async ({ page }
   await expect(page.locator('.nb-mitad').first().locator('[data-nb-bloque="0"]')).toBeFocused();
 });
 
+// Los dos lectores se quitaban la voz uno a otro y volvían al principio del capítulo.
+test('con dos libros abiertos, la voz es de uno y solo ese se mueve con ella', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await abrirLaVozNeuronal(page, {});
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('d');
+  await page.getByRole('button', { name: 'Ver la biblioteca' }).click();
+  await page
+    .locator('.nb-rejilla')
+    .getByRole('button', { name: /Pedro Páramo/i })
+    .click();
+  await page.getByRole('button', { name: 'Leer', exact: true }).click();
+  const [izquierda, derecha] = [
+    page.locator('.nb-mitad').first(),
+    page.locator('.nb-mitad').nth(1)
+  ];
+  await expect(derecha).toHaveAttribute('data-enfocada', 'true');
+  await expect(derecha.locator('[data-nb-bloque]').first()).toBeVisible();
+
+  // La barra es del libro de la izquierda, aunque el teclado lo tenga el otro.
+  const barra = page.getByRole('button', { name: 'Leer en voz alta', exact: true });
+  await barra.click();
+  await expect(izquierda.locator('[data-nb-narrado="true"]')).toHaveCount(1);
+  await expect(derecha.locator('[data-nb-narrado="true"]')).toHaveCount(0);
+
+  // Cambiar de mitad no la calla.
+  await page.keyboard.press('Control+Tab');
+  await expect(izquierda).toHaveAttribute('data-enfocada', 'true');
+  await expect(izquierda.locator('[data-nb-narrado="true"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Pausar lectura en voz alta' }).click();
+  await expect(barra).toBeVisible();
+});
+
 test('en una ventana estrecha no se ofrece dividir', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 800 });
   await page.goto('/');
@@ -2250,7 +2310,7 @@ test('los ajustes del libro se aplican al texto en el momento', async ({ page })
   const antes = await cuerpoDe();
 
   await page.getByRole('button', { name: /Ajustes del libro/i }).click();
-  const deslizador = page.getByRole('slider', { name: 'Cuerpo' });
+  const deslizador = page.getByRole('slider', { name: 'Tamaño de la letra' });
   await deslizador.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -2701,6 +2761,40 @@ test('importar una carpeta con copias exactas las cuenta aparte y dice de qué e
  * un EPUB vive dentro de un párrafo. Sin separarlos, la proyección los concatena
  * —"anualresume"— y ninguna cita coincide. Con esta prueba, esa regresión se ve.
  */
+test('un documento de páginas se recorre entero, hasta la última y de vuelta', async ({ page }) => {
+  await montarPuente(page, { pdf: true, capitulos: 4 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Página 1 de 4').first()).toBeVisible();
+  for (const pagina of [2, 3, 4]) {
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.getByText(`Página ${pagina} de 4`).first()).toBeVisible();
+  }
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.getByText('Página 4 de 4').first()).toBeVisible();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.getByText('Página 3 de 4').first()).toBeVisible();
+});
+
+test('el texto de un PDF se elige con el ratón, se resalta y no se tapa', async ({ page }) => {
+  await montarPuente(page, { pdf: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  const renglon = page.locator('.nb-fragmento').filter({ hasText: 'resume los datos' });
+  await expect(renglon).toBeVisible();
+  await renglon.dblclick();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString().trim())).not.toBe('');
+  await page.keyboard.press('r');
+  await expect(page.getByText('Resaltado añadido')).toBeVisible();
+  // La página es una imagen: lo que se pinta encima deja ver lo de debajo.
+  const activo = page.locator(".nb-fragmento[data-nb-seleccionado='true']");
+  for (const fondo of await activo.evaluateAll((e) =>
+    e.map((x) => getComputedStyle(x).backgroundColor)
+  )) {
+    expect(Number(/[/,]\s*([\d.]+)\)$/.exec(fondo)?.[1] ?? 1)).toBeLessThan(0.5);
+  }
+});
+
 test('una página de PDF se amplía y se vuelve al ancho', async ({ page }) => {
   await montarPuente(page, { pdf: true });
   await page.goto('/');
@@ -2708,9 +2802,17 @@ test('una página de PDF se amplía y se vuelve al ancho', async ({ page }) => {
   await expect(page.getByText('resume los datos')).toBeVisible();
   const ancho = () => page.locator('.nb-pagina').evaluate((p) => p.getBoundingClientRect().width);
   const inicial = await ancho();
+  // Lo que está en el centro se queda en el centro: no crece desde su esquina.
+  const centro = () =>
+    page.locator('.nb-pagina').evaluate((p) => {
+      const [q, m] = [p, p.closest('.nb-superficie') ?? p].map((e) => e.getBoundingClientRect());
+      return ((m?.left ?? 0) + (m?.width ?? 0) / 2 - (q?.left ?? 0)) / (q?.width ?? 1);
+    });
+  const enMedio = await centro();
   await page.getByRole('button', { name: /Acercar/i }).click();
   await page.getByRole('button', { name: /Acercar/i }).click();
   await expect.poll(ancho).toBeGreaterThan(inicial * 1.4);
+  await expect.poll(async () => Math.abs((await centro()) - enMedio)).toBeLessThan(0.02);
   await page.getByRole('button', { name: /Alejar/i }).click();
   await page.getByRole('button', { name: /Alejar/i }).click();
   await expect.poll(ancho).toBeLessThanOrEqual(inicial + 1);
@@ -2963,7 +3065,7 @@ test('la biblioteca entera se exporta desde Ajustes', async ({ page }) => {
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Almacenamiento', exact: true })
     .click();
 
   await expect(
@@ -3179,13 +3281,15 @@ test('un modelo que el equipo no aguanta se ofrece igual, y pide confirmación f
   await page.getByRole('button', { name: 'Ajustes' }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const grande = page.getByRole('article').filter({ hasText: 'Qwen3 4B' });
   await expect(grande.getByText('más memoria de la que tiene el equipo en total')).toBeVisible();
   await expect(grande.getByText('unos 5 minutos', { exact: false })).toBeVisible();
-  await expect(grande.getByText('estimado a partir de lo medido', { exact: false })).toBeVisible();
+  // Está instalado: lo que tarda se midió aquí, y no se estima.
+  await expect(grande).toContainText('Medido el 28 dic 2026');
+  await expect(grande.getByText('estimado a partir de lo medido', { exact: false })).toHaveCount(0);
 
   await grande.getByRole('button', { name: 'Usar este' }).click();
   await expect(grande.getByText('Lo más probable es que el sistema cierre NB Books')).toBeVisible();
@@ -3237,7 +3341,7 @@ test('el modelo que genera se recomienda por la máquina y lo elige quien la tie
   await page.getByRole('button', { name: 'Ajustes' }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const tarjeta = page.getByRole('article').filter({ hasText: 'Qwen2.5 1.5B Instruct' });
@@ -3371,7 +3475,7 @@ test('marcar una salida como incorrecta la deja anotada y visible en Ajustes', a
   await page.getByRole('button', { name: 'Ajustes' }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
   await expect(page.getByText('Lo marcado como incorrecto')).toBeVisible();
   await expect(page.getByText('Incompleto', { exact: false }).first()).toBeVisible();
@@ -3415,14 +3519,125 @@ test('las tarjetas se descartan antes de guardar y lo guardado llega a Estudio',
   await page.getByRole('button', { name: /^Tarjetas \d/i }).click();
   await expect(page.getByText('¿Qué recordó el coronel?')).toBeVisible();
   await expect(page.getByText('Generado por el modelo local', { exact: false })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Repasar hoy', exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Mostrar respuesta' }).click();
   await expect(page.getByText('El hielo', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Bien' })).toBeVisible();
-  await page.getByRole('button', { name: 'Bien' }).click();
-  await expect(page.getByText('No hay tarjetas pendientes de repasar hoy.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Todas', exact: false }).click();
-  await expect(page.getByText('¿Qué recordó el coronel?')).toBeVisible();
+
+  // Repasarla es cosa de Hoy: con el teclado, de principio a fin.
+  await page.getByRole('button', { name: 'Hoy', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Una tarjeta para repasar' })).toBeVisible();
+  await page.getByRole('button', { name: 'Empezar' }).click();
+  await expect(page.getByRole('button', { name: 'Mostrar respuesta' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('El hielo', { exact: true })).toBeVisible();
+  await page.keyboard.press('3');
+  await expect(page.getByRole('heading', { name: 'Repaso terminado' })).toBeVisible();
+  expect(await llamadasA(page, 'review_study_card')).toMatchObject([{ rating: 'good' }]);
+  await page.getByRole('button', { name: 'Volver a Hoy' }).click();
+  await expect(page.getByRole('heading', { name: 'Al día' })).toBeVisible();
+});
+
+/**
+ * Lo que no se recuerda vuelve en la misma sesión, y solo se apunta la primera
+ * respuesta. La tarjeta se escribe a mano, con opciones.
+ */
+test('una tarjeta escrita a mano se repasa, y olvidarla la trae otra vez sin apuntarla dos', async ({
+  page
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Estudio', exact: true }).click();
+  await page.getByRole('button', { name: 'Nueva tarjeta' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Nueva tarjeta' });
+  await dialogo.getByRole('button', { name: 'Tipo' }).click();
+  await dialogo.getByRole('option', { name: 'Con opciones' }).click();
+  await dialogo.getByRole('textbox', { name: 'Pregunta' }).fill('¿Dónde transcurre?');
+  await dialogo.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialogo.getByRole('alert')).toContainText('al menos tres opciones');
+  for (const [i, texto] of ['París', 'Macondo', 'Lisboa'].entries()) {
+    await dialogo.getByRole('textbox', { name: `Opción ${i + 1}` }).fill(texto);
+  }
+  await dialogo.getByRole('radio', { name: 'La correcta: Opción 2' }).check();
+  await dialogo.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialogo).toBeHidden();
+  expect(await llamadasA(page, 'create_study_card')).toMatchObject([
+    { card: { options: ['París', 'Macondo', 'Lisboa'], correct: 1 } }
+  ]);
+
+  await page.getByRole('button', { name: 'Empezar' }).click();
+  await page.keyboard.press('1');
+  await expect(page.getByText('Era la que está marcada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Otra vez' }).click();
+  await expect(page.getByText('Vuelve a salir porque', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Macondo' }).click();
+  await expect(page.getByText('Eso es.')).toBeVisible();
+  await page.getByRole('button', { name: 'Fácil' }).click();
+  await expect(page.getByText('Repasaste una tarjeta.')).toBeVisible();
+  expect(await llamadasA(page, 'review_study_card')).toMatchObject([{ rating: 'again' }]);
+});
+
+test('de un pasaje resaltado sale una tarjeta que recuerda su sitio', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Estudio', exact: true }).click();
+  await vistaDeEstudio(page, 'Anotaciones').click();
+  await page
+    .getByRole('group', { name: 'Filtrar por clase' })
+    .getByRole('button', { name: /Resaltados/i })
+    .click();
+  await page.getByRole('button', { name: /^El coronel Aureliano Buendía Cien/ }).click();
+  await page.getByRole('button', { name: 'Hacer tarjeta' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Nueva tarjeta' });
+  // La cita ya está puesta como respuesta: solo falta la pregunta.
+  const cita = await dialogo.getByRole('textbox', { name: 'Respuesta' }).inputValue();
+  expect(cita.trim()).not.toBe('');
+  await dialogo.getByRole('textbox', { name: 'Pregunta' }).fill('¿Cómo empieza?');
+  await dialogo.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialogo).toBeHidden();
+  expect(await llamadasA(page, 'create_study_card')).toMatchObject([
+    { card: { front: '¿Cómo empieza?', back: cita, source: { href: expect.any(String) } } }
+  ]);
+});
+
+const RETOS = [
+  {
+    kind: 'completar',
+    text: 'Aquella mañana los marineros encontraron la vieja _____ encendida junto al muelle',
+    term: null,
+    options: ['campana', 'lámpara', 'escalera', 'ventana'],
+    correct: 1,
+    title: 'La casa del puerto',
+    fileId: 'f0',
+    locator: { href: 'c1.xhtml', mediaType: 'application/xhtml+xml', locations: {} }
+  },
+  {
+    kind: 'libro',
+    text: 'Nadie recordaba cuándo habían plantado aquellos naranjos detrás del invernadero',
+    term: null,
+    options: ['Cartas desde el faro', 'La última estación', 'El jardín de invierno', 'Bruma'],
+    correct: 2,
+    title: 'El jardín de invierno',
+    fileId: null,
+    locator: null
+  }
+];
+
+/** Los retos se contestan y se cuentan al final, y no tocan los repasos. */
+test('una tanda de retos se contesta con el teclado y no apunta nada', async ({ page }) => {
+  await page.addInitScript((retos) => {
+    (globalThis as Record<string, unknown>).__nbRetos = retos;
+  }, RETOS);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Estudio', exact: true }).click();
+  await page.getByRole('button', { name: 'Practicar' }).click();
+  await expect(page.getByRole('heading', { name: '¿Qué palabra falta?' })).toBeVisible();
+  await expect(page.getByText('La casa del puerto')).toHaveCount(0);
+  await page.keyboard.press('2');
+  await expect(page.getByText('La casa del puerto')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: '¿De qué libro es?' })).toBeVisible();
+  await page.keyboard.press('1');
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByText('Reconociste 1 de 2.')).toBeVisible();
+  expect(await llamadasA(page, 'review_study_card')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Retos' })).toBeVisible();
 });
 
 /**
@@ -3719,20 +3934,6 @@ test('un componente realmente caído sí pone el aviso de atención', async ({ p
 });
 
 /** Los comandos que la interfaz ha pedido al runtime, con sus argumentos. */
-const llamadasA = (page: import('@playwright/test').Page, comando: string) =>
-  page.evaluate(
-    (nombre) =>
-      (
-        (globalThis as Record<string, unknown>).__nbLlamadas as Array<{
-          comando: string;
-          args: Record<string, unknown>;
-        }>
-      )
-        .filter((l) => l.comando === nombre)
-        .map((l) => l.args),
-    comando
-  );
-
 /**
  * el usuario ve la licencia antes de
  * descargar.
@@ -3753,7 +3954,7 @@ test('la licencia de un modelo se ve antes de descargarlo, y nada sale hasta con
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const ficha = page.getByRole('article', { name: 'Granite Embedding 107M Multilingual' });
@@ -3804,19 +4005,23 @@ test('la voz de aquí dentro enseña licencia y tamaño, y no descarga hasta con
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Voz y audiolibros', exact: true })
     .click();
 
-  // Las tres opciones, y la de en medio es la que no existía.
   await expect(page.getByRole('radio', { name: 'Del sistema' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'De un servicio' })).toBeVisible();
-  await page.getByRole('radio', { name: 'De aquí dentro' }).click();
+  await page.getByRole('radio', { name: 'Kokoro' }).click();
 
   const ficha = page.getByRole('article', { name: 'Kokoro 82M' });
   await expect(ficha).toBeVisible();
   await expect(ficha.getByText('Apache-2.0')).toBeVisible();
   await expect(ficha.getByText('hexgrad')).toBeVisible();
-  await expect(ficha.getByText('Dora, Alex, Santa')).toBeVisible();
+  // Se oyen antes de descargar nada, con la grabación incluida.
+  await expect(ficha.getByRole('list', { name: 'Voces' }).getByRole('listitem')).toHaveCount(3);
+  const grabacion = page.waitForRequest('**/muestras/ef_dora.opus');
+  await ficha.getByRole('button', { name: /^Oír.*Dora/ }).click();
+  expect((await (await grabacion).response())?.ok()).toBe(true);
+  expect(await llamadasA(page, 'synthesize_neural_speech')).toHaveLength(0);
 
   await ficha.getByRole('button', { name: 'Descargar', exact: true }).click();
   await expect(ficha.getByText('huggingface.co')).toBeVisible();
@@ -3842,13 +4047,218 @@ test('con la voz instalada, Ajustes enseña lo que tarda en esta máquina', asyn
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Voz y audiolibros', exact: true })
     .click();
-  await page.getByRole('radio', { name: 'De aquí dentro' }).click();
+  await page.getByRole('radio', { name: 'Kokoro' }).click();
 
   const ficha = page.getByRole('article', { name: 'Kokoro 82M' });
-  await expect(ficha.getByText(/0,4/)).toBeVisible();
+  await expect(ficha.getByText(/lee 2,4 veces más rápido/)).toBeVisible();
+  await expect(ficha).toContainText('Medido el 28 dic 2026');
+  // Abrir Ajustes no mide nada: se mide al instalar, o cuando se pide.
+  expect(await llamadasA(page, 'run_speed_test')).toHaveLength(0);
+  await ficha.getByRole('button', { name: 'Volver a ejecutar prueba de velocidad' }).click();
+  await expect.poll(() => llamadasA(page, 'run_speed_test')).toEqual([{ id: 'kokoro-82m' }]);
   await expect(ficha.getByText('Lista: este equipo la mueve mientras lees.')).toBeVisible();
+});
+
+async function abrirLocutores(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await page
+    .locator('.nb-ajustes-nav')
+    .getByRole('button', { name: 'Voz y audiolibros', exact: true })
+    .click();
+  await page.getByRole('radio', { name: 'Locutores' }).click();
+}
+
+test('en la ventana mínima, cada locutor cabe en su renglón con sus botones', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 760 });
+  await abrirLocutores(page);
+  const filas = page.locator('.nb-locutor');
+  await expect(filas.first()).toBeVisible();
+  await filas.first().scrollIntoViewIfNeeded();
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/locutores-640.png` });
+  const partidas = await filas.evaluateAll((todas) =>
+    todas
+      .filter((f) => {
+        const centros = [...f.children].map((e) => {
+          const r = e.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+        return Math.max(...centros) - Math.min(...centros) > 4;
+      })
+      .map((f) => f.querySelector('strong')?.textContent)
+  );
+  expect(partidas).toEqual([]);
+});
+
+test('los locutores se oyen antes de descargar, y cada idioma tiene el suyo', async ({ page }) => {
+  await abrirLocutores(page);
+  const es = page.getByRole('region', { name: 'español' });
+  const en = page.getByRole('region', { name: 'inglés' });
+  await expect(es.getByText('Lee Martín')).toBeVisible();
+  await expect(en.getByText('Ninguno descargado')).toBeVisible();
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/locutores.png`, fullPage: true });
+
+  // La muestra de una sin descargar es un archivo de la aplicación, no de la red.
+  const muestra = page.waitForRequest(/\/muestras\/voz-en-us-1\.opus$/);
+  await en.getByRole('button', { name: 'Oír a Emma' }).click();
+  expect((await muestra).url()).toContain('localhost');
+  // La de una instalada se dice aquí, con el estilo elegido.
+  await es.getByRole('button', { name: 'Oír a Valeria' }).click();
+  await expect
+    .poll(async () => (await llamadasA(page, 'synthesize_neural_speech')).at(-1))
+    .toMatchObject({ voice: 'voz-es-mx-2' });
+
+  const pedidas = (await llamadasA(page, 'synthesize_neural_speech')).length;
+  await es.getByRole('button', { name: 'Que lea' }).click();
+  await expect(es.getByText('Lee Valeria')).toBeVisible();
+  // Elegirla también la hace sonar.
+  await expect
+    .poll(async () => (await llamadasA(page, 'synthesize_neural_speech')).length)
+    .toBeGreaterThan(pedidas);
+  expect(await llamadasA(page, 'update_setting')).toContainEqual({
+    key: 'announcer_voices',
+    value: '{"es":"voz-es-mx-2"}'
+  });
+
+  // La que trajo NB Sound no se puede quitar desde aquí.
+  await expect(es.getByRole('button', { name: 'Quitar' })).toHaveCount(0);
+});
+
+test('descargar un locutor pide permiso, y después ya lee su idioma', async ({ page }) => {
+  await abrirLocutores(page);
+  const en = page.getByRole('region', { name: 'inglés' });
+  await en
+    .getByRole('button', { name: /Descargar/ })
+    .first()
+    .click();
+  await expect(en.getByText('CC0-1.0')).toBeVisible();
+  expect(await llamadasA(page, 'install_ai_model')).toHaveLength(0);
+
+  await en.getByRole('button', { name: 'Autorizar y descargar' }).click();
+  // La red de distribución pide su propio permiso, y se pide aquí mismo.
+  await page.getByRole('button', { name: 'Autorizar y seguir' }).click();
+  await expect(en.getByText('Lee Emma')).toBeVisible();
+  // La prueba de velocidad va aparte, al final: mide y no suena.
+  const velocidad = page.getByRole('region', { name: 'Velocidad en este equipo' });
+  await expect(velocidad.getByText(/Emma: lee 5 veces más rápido/)).toBeVisible();
+
+  await velocidad
+    .getByRole('group', { name: /Emma/ })
+    .getByRole('button', { name: 'Volver a ejecutar prueba de velocidad' })
+    .click();
+  await expect(velocidad.getByText(/Emma: lee 10 veces más rápido/)).toBeVisible();
+});
+
+test('cómo leen los locutores se elige y se guarda', async ({ page }) => {
+  await abrirLocutores(page);
+  await page.getByRole('radio', { name: 'Viva' }).click();
+  await expect(page.getByRole('radio', { name: 'Viva' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'Largas' }).click();
+  // Suena al momento, con la voz que lee el idioma de la interfaz.
+  await expect
+    .poll(async () => (await llamadasA(page, 'synthesize_neural_speech')).at(-1))
+    .toMatchObject({ voice: 'voz-es-es-1' });
+  expect((await llamadasA(page, 'update_setting')).at(-1)).toEqual({
+    key: 'announcer_style',
+    value: '{"expresion":"viva","pausas":"largas","tono":0}'
+  });
+});
+
+test('las voces de Kokoro y las del sistema se oyen y se eligen en Ajustes', async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__nbVozNeuronal = 'instalada';
+    // Un sintetizador como el de Windows o macOS, con dos idiomas.
+    const dichas: Array<{ voz: string; texto: string }> = [];
+    const voz = (voiceURI: string, name: string, lang: string) => ({ voiceURI, name, lang });
+    const voces = [
+      voz('elena', 'Elena', 'es-ES'),
+      voz('raul', 'Raúl', 'es-MX'),
+      voz('amy', 'Amy', 'en-GB')
+    ];
+    class Enunciado extends EventTarget {
+      voice: { voiceURI: string } | null = null;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      constructor(readonly text: string) {
+        super();
+      }
+    }
+    Object.assign(globalThis, { SpeechSynthesisUtterance: Enunciado, __dichas: dichas });
+    Object.defineProperty(globalThis, 'speechSynthesis', {
+      value: {
+        getVoices: () => voces,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        cancel: () => {},
+        speak: (e: Enunciado) => {
+          dichas.push({ voz: e.voice?.voiceURI ?? '', texto: e.text });
+          setTimeout(() => e.onstart?.(), 10);
+          setTimeout(() => e.onend?.(), 1200);
+        }
+      }
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await page
+    .locator('.nb-ajustes-nav')
+    .getByRole('button', { name: 'Voz y audiolibros', exact: true })
+    .click();
+  const dichas = () =>
+    page.evaluate(
+      () => (globalThis as unknown as { __dichas: Array<{ voz: string; texto: string }> }).__dichas
+    );
+
+  // Las del sistema: las del idioma de la interfaz, sin elegir ninguna de partida.
+  const lista = page.getByRole('list', { name: 'Voces' });
+  await expect(lista.getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByText(/A cada libro le toca una voz de su idioma/)).toBeVisible();
+  await lista.getByRole('button', { name: 'Oír a Elena' }).click();
+  await expect(lista.getByRole('button', { name: 'Callar a Elena' })).toBeVisible();
+  // Al acabar de hablar, el botón vuelve solo.
+  await expect(lista.getByRole('button', { name: 'Oír a Elena' })).toBeVisible();
+  await lista.getByRole('listitem').filter({ hasText: 'Raúl' }).getByText('Que lea').click();
+  await expect(page.getByText('Todos tus libros los lee Raúl.')).toBeVisible();
+  expect((await dichas()).map((d) => d.voz)).toEqual(['elena', 'raul']);
+  await page.getByRole('button', { name: 'Según el idioma del libro' }).click();
+  await expect(page.getByText('Todos tus libros los lee Raúl.')).toHaveCount(0);
+  await page.getByLabel('Idioma de la voz').first().click();
+  await page.getByRole('option', { name: 'inglés' }).click();
+  await lista.getByRole('button', { name: 'Oír a Amy' }).click();
+  expect((await dichas()).at(-1)?.texto).toContain('Today we open a new book');
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/voz-sistema.png` });
+
+  await page.getByRole('radio', { name: 'Kokoro' }).click();
+  await page.getByRole('button', { name: 'Oír a Dora' }).click();
+  await expect(page.getByRole('button', { name: 'Callar a Dora' })).toBeVisible();
+  expect(await llamadasA(page, 'synthesize_neural_speech')).toHaveLength(0);
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/voz-kokoro.png` });
+});
+
+test('el lector lee con el locutor del idioma del libro y lleva a cambiarlo', async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__nbProveedorDeVoz = 'announcer';
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+  await page.keyboard.press('v');
+  const panel = page.getByRole('complementary', { name: 'Lectura en voz alta' });
+  await expect(panel.getByText(/Martín/).first()).toBeVisible();
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/locutores-panel.png` });
+  await panel.getByRole('button', { name: 'Leer en voz alta' }).click();
+  await expect
+    .poll(async () => (await llamadasA(page, 'synthesize_neural_speech'))[0])
+    .toMatchObject({ voice: 'voz-es-es-1' });
+  await panel.getByRole('button', { name: 'De dónde sale la voz' }).click();
+  await expect(page.getByRole('radio', { name: 'Locutores' })).toBeVisible();
 });
 
 /**
@@ -3864,7 +4274,7 @@ test('el tope de memoria de la IA se elige en Ajustes y avisa si el modelo no ca
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const ficha = page.getByRole('article', { name: 'Granite Embedding 107M Multilingual' });
@@ -3908,7 +4318,7 @@ test('el primer envío a un proveedor externo enseña qué sale y queda registra
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const activo = page.getByText('Proveedor activo:');
@@ -3965,7 +4375,7 @@ test('cambiar de opinión delante de la licencia no descarga ni autoriza nada', 
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page
     .locator('.nb-ajustes-nav')
-    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .getByRole('button', { name: 'Inteligencia artificial', exact: true })
     .click();
 
   const ficha = page.getByRole('article', { name: 'Granite Embedding 107M Multilingual' });
@@ -4052,6 +4462,85 @@ test('lo preparado suena desde donde voy y el lector sigue el texto, también co
     .toBe(true);
 });
 
+/** Los audiolibros son un destino (ADR-013, enmienda del 2026-12-28). */
+async function abrirAudiolibros(page: Page, conAudiolibro = true) {
+  await page.addInitScript((hay) => {
+    (globalThis as Record<string, unknown>).__nbAudiolibro = hay;
+  }, conAudiolibro);
+  await page.goto('/');
+  await page
+    .locator('.nb-lateral')
+    .getByRole('button', { name: 'Audiolibros', exact: true })
+    .click();
+}
+
+test('un audiolibro se escucha con el texto iluminado, por capítulos, y sigue sonando fuera', async ({
+  page
+}) => {
+  await abrirAudiolibros(page);
+  await page.getByRole('button', { name: 'Seguir escuchando' }).click();
+
+  const barra = page.getByRole('region', { name: 'Reproductor de audiolibros' });
+  const texto = page.getByRole('region', { name: 'Texto', exact: true });
+  await expect(texto.getByText('La primera frase.')).toBeVisible();
+  // La frase que suena se ilumina, y al avanzar el audio pasa a la siguiente.
+  await expect(texto.locator('[aria-current="true"]')).toHaveText(/segunda|tercera/);
+
+  await barra.getByRole('button', { name: 'Pausar' }).click();
+  await expect(barra.getByRole('button', { name: 'Reproducir' })).toBeVisible();
+  await expect
+    .poll(async () => ((await llamadasA(page, 'save_listening')) as unknown[]).length)
+    .toBeGreaterThan(0);
+
+  // Los capítulos, sin el pie de ilustración que traía pegado el índice.
+  await page.getByRole('button', { name: 'Capítulos', exact: true }).click();
+  const capitulos = page.getByRole('navigation', { name: 'Capítulos' });
+  await capitulos.getByRole('button', { name: /^Capítulo uno/ }).click();
+  await expect(texto.locator('[aria-current="true"]')).toHaveText('La primera frase.');
+  await expect(capitulos.getByRole('button', { name: /^Capítulo II/ })).toBeVisible();
+
+  // En otra sección la barra sigue, y desde ella se vuelve.
+  await page
+    .locator('.nb-lateral')
+    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .click();
+  await expect(barra).toBeVisible();
+  await barra.getByTitle('Ver lo que suena').click();
+  await expect(texto).toBeVisible();
+
+  // Cerrarlo devuelve a la estantería y se lleva la barra.
+  await barra.getByRole('button', { name: 'Cerrar el audiolibro' }).click();
+  await expect(barra).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Todos tus audiolibros' })).toBeVisible();
+});
+
+test('el temporizador de sueño se pone, dice cuánto falta y se quita', async ({ page }) => {
+  await abrirAudiolibros(page);
+  await page.getByRole('button', { name: 'Seguir escuchando' }).click();
+  const barra = page.getByRole('region', { name: 'Reproductor de audiolibros' });
+  const sueno = barra.getByRole('button', { name: /^Temporizador de sueño/ });
+  await sueno.click();
+  await page.getByRole('menuitemradio', { name: '15 minutos' }).click();
+  await expect(sueno).toContainText(/1[45]:/);
+  await sueno.click();
+  await page.getByRole('menuitem', { name: 'Quitar el temporizador' }).click();
+  await expect(sueno).not.toContainText(':');
+});
+
+test('leer desde aquí abre el libro donde suena', async ({ page }) => {
+  await abrirAudiolibros(page);
+  await page.getByRole('button', { name: 'Seguir escuchando' }).click();
+  await page.getByRole('button', { name: 'Leer desde aquí' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+});
+
+test('sin audiolibros la sección lo dice y ofrece preparar uno', async ({ page }) => {
+  await abrirAudiolibros(page, false);
+  await expect(page.getByText('Aquí estarán los libros que prepares')).toBeVisible();
+  await page.getByRole('button', { name: 'Preparar un audiolibro' }).click();
+  await expect(page.getByRole('complementary', { name: 'Audiolibros' })).toBeVisible();
+});
+
 // El libro entero preparado no se podía escuchar en ningún sitio.
 test('el libro entero preparado se escucha desde el panel de voz del lector', async ({ page }) => {
   const panel = await abrirLaVozNeuronal(page, { libro: true });
@@ -4080,6 +4569,69 @@ test('la voz neuronal narra en vivo, y en un equipo lento avisa y deja narrar ig
   expect(primero?.text.length ?? 0).toBeGreaterThan(0);
 });
 
+// Había que abrir el libro, salir y buscar el preparador: con otro libro abierto, el
+// preparador se quedaba con ese.
+test('la ficha prepara el audiolibro de su libro aunque haya otro abierto, y cancelar no deja nada', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__nbAudio = { sigue: true };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+  await page
+    .locator('.nb-lateral')
+    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .click();
+  await page.locator('.nb-tarjeta', { hasText: 'Pedro Páramo' }).click();
+  await page
+    .getByRole('complementary', { name: 'Ficha' })
+    .getByRole('button', { name: 'Preparar audiolibro' })
+    .click();
+
+  const panel = page.getByRole('complementary', { name: 'Audiolibros' });
+  await expect(panel.getByText('Pedro Páramo')).toBeVisible();
+  await expect(panel.getByText('Libro elegido')).toBeVisible();
+  await expect(panel.getByText('Durará')).toBeVisible();
+
+  // Dos capítulos en un mismo archivo son una sola parte; repetirlos tumbaba la aplicación.
+  await panel.getByRole('button', { name: 'Por capítulos' }).click();
+  await expect(panel.locator('.nb-capitulos-lista li')).toHaveText([
+    'Prólogo – Capítulo I',
+    'Capítulo II'
+  ]);
+  await panel.getByRole('button', { name: 'Libro completo' }).click();
+
+  await panel.getByRole('button', { name: 'Preparar', exact: true }).click();
+  await panel.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(panel.getByText('Se perderá lo que ya está hecho', { exact: false })).toBeVisible();
+  expect(await llamadasA(page, 'cancel_audio')).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Descartar' }).click();
+  await expect(panel.getByRole('button', { name: 'Cancelando…' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Preparar', exact: true })).toBeDisabled();
+  await expect(panel.getByText('No se ha guardado nada', { exact: false })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Preparar', exact: true })).toBeVisible();
+});
+
+// Pausar desde el teléfono dejaba la voz y el narrador puestos en el PC.
+test('el teléfono puede cerrar la voz del PC, no solo pausarla', async ({ page }) => {
+  const panel = await abrirLaVozNeuronal(page, {});
+  await panel.getByRole('button', { name: 'Leer en voz alta' }).click();
+  const voces = async () =>
+    ((await llamadasA(page, 'reader_publish_state')) as Array<{ snapshot?: { voz: string } }>).map(
+      (l) => JSON.stringify(l).match(/"voz":"(\w+)"/)?.[1]
+    );
+  await expect.poll(async () => (await voces()).at(-1)).toBe('hablando');
+  await page.evaluate(() =>
+    ((globalThis as Record<string, unknown>).__nbEmitir as (e: string, p: unknown) => void)(
+      'RemoteOrder',
+      { order: { tipo: 'comando', id: 'cerrar-voz' }, fileId: '' }
+    )
+  );
+  await expect.poll(async () => (await voces()).at(-1)).toBe('parada');
+});
+
 // **El panel de audiolibros no tenía ningún recorrido.** Se prepara el libro que la
 // biblioteca tiene elegido, con su coste delante, y lo que pasa se dice.
 test('el panel de audiolibros prepara el libro elegido con el coste delante y dice cómo terminó', async ({
@@ -4095,23 +4647,21 @@ test('el panel de audiolibros prepara el libro elegido con el coste delante y di
     .first()
     .click();
   await page
+    .locator('.nb-banner')
     .getByRole('button', { name: /Audiolibros/i })
-    .first()
     .click();
 
   await expect(page.getByText('Durará')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Escuchar una muestra' })).toBeVisible();
   await page.getByRole('button', { name: 'Preparar', exact: true }).click();
-  await expect(page.getByText('escúchalo desde el panel de voz', { exact: false })).toBeVisible();
+  await expect(page.getByText('Ya está en Audiolibros', { exact: false })).toBeVisible();
 });
 
 /**
  * Lo preparado dice con qué voz y modelo se hizo.
  * Si no coincide con la voz elegida se marca y se ofrece regenerarlo sin hacerlo solo.
  */
-test('lo preparado dice con qué voz y modelo se hizo, y avisa si la voz o modelo cambiaron', async ({
-  page
-}) => {
+test('lo preparado dice quién lo lee, y avisa si ahora hay otra voz elegida', async ({ page }) => {
   // 1. En el lector, con audio preparado cuya voz no coincide:
   const panel = await abrirLaVozNeuronal(page, {
     capitulo: true,
@@ -4119,8 +4669,8 @@ test('lo preparado dice con qué voz y modelo se hizo, y avisa si la voz o model
     modelRev: 'rev-0',
     matchesCurrent: false
   });
-  await expect(panel.getByText('Preparado con voz otra_voz (modelo rev-0)')).toBeVisible();
-  await expect(panel.getByText('La voz o el modelo elegidos han cambiado')).toBeVisible();
+  await expect(panel.getByText('Leído por Dora')).toBeVisible();
+  await expect(panel.getByText('Ahora tienes elegida otra voz.')).toBeVisible();
   const botonRegenerar = panel.getByRole('button', { name: 'Regenerar con la voz actual' });
   await expect(botonRegenerar).toBeVisible();
 
@@ -4153,14 +4703,23 @@ test('el panel de audiolibros dice con qué voz se preparó y ofrece regenerar s
     .first()
     .click();
   await page
+    .locator('.nb-banner')
     .getByRole('button', { name: /Audiolibros/i })
-    .first()
     .click();
 
   await expect(page.getByText('El libro entero está preparado')).toBeVisible();
-  await expect(page.getByText('Preparado con voz voz_antigua (modelo rev-vieja)')).toBeVisible();
-  await expect(page.getByText('La voz o el modelo elegidos han cambiado')).toBeVisible();
+  await expect(page.getByText('Leído por Dora')).toBeVisible();
+  await expect(page.getByText('Ahora tienes elegida otra voz.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Regenerar con la voz actual' })).toBeVisible();
+
+  // Desde aquí mismo se pone a sonar, en su sección.
+  await page.evaluate(() => {
+    (globalThis as Record<string, unknown>).__nbAudiolibro = 'e1';
+  });
+  await page.getByRole('button', { name: 'Escuchar', exact: true }).click();
+  await expect.poll(() => llamadasA(page, 'audiobook')).toEqual([{ sectionId: 's1' }]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Capítulos' })).toBeVisible();
 });
 
 // **Cerrar el panel mientras genera no pierde lo generado.** El panel dice "puedes
@@ -4655,35 +5214,42 @@ test('el mapa no crece con lo anotado: mil seiscientas marcas caben en el mismo 
 });
 
 /*
- * # Los nombres del libro
+ * # Quién es quién
  */
-test('los nombres del libro se calculan al desplegarlos y cada sitio lleva a su posición', async ({
-  page
-}) => {
+test('quién es quién enseña lo leído, y el libro entero solo si se pide', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Continuar' }).click();
   await expect(page.getByText('Macondo era entonces')).toBeVisible();
-  await page.keyboard.press('i');
-  const nombres = page.locator('details.nb-nombres');
-  await expect(nombres).toBeVisible();
-  // Abrir el índice no recorre el libro: quien va al capítulo tres no lo pidió.
-  expect(await comandosPedidos(page)).not.toContain('book_entities');
+  expect(await comandosPedidos(page)).not.toContain('book_world');
 
-  await nombres.getByText('Nombres del libro').click();
-  const macondo = nombres.getByRole('button', { name: /^Macondo/i });
-  await expect(macondo).toBeVisible();
-  await expect(macondo).toContainText('3 menciones');
-  await macondo.click();
-  await expect(macondo).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('n');
+  const mundo = page.locator('.nb-mundo');
+  await expect(mundo.getByText('Hasta donde has leído · 60 %')).toBeVisible();
+  await expect(mundo.locator('.nb-mundo-fila')).toHaveCount(4);
+  await expect(mundo.getByText('Úrsula Iguarán')).toHaveCount(0);
+  await mundo.getByRole('switch').click();
+  await expect(mundo.getByText('Úrsula Iguarán')).toBeVisible();
+  await mundo.getByRole('switch').click();
+  await expect(mundo.getByText('Úrsula Iguarán')).toHaveCount(0);
 
-  // Al desplegarlo se le pregunta al índice, y sus sitios sustituyen a los del
-  // recorrido: el primero pasa a ser el del tercer párrafo.
-  const sitios = nombres.getByRole('button', { name: /Ir a este sitio/i });
-  await expect(sitios).toHaveCount(2);
-  expect(await argumentosDe(page, 'entity_places')).toEqual([
-    expect.objectContaining({ name: 'Macondo' })
-  ]);
-  await sitios.first().click();
+  // Buscar no distingue tildes.
+  await mundo.getByRole('searchbox').fill('jose');
+  await expect(mundo.locator('.nb-mundo-fila')).toHaveCount(1);
+  await mundo.getByRole('searchbox').fill('');
+
+  // La ficha: con quién sale, y un pasaje que lleva a su posición.
+  await mundo.getByRole('button', { name: /^Aureliano Buendía/ }).click();
+  await expect(mundo.getByRole('heading', { name: 'Aureliano Buendía' })).toBeVisible();
+  await expect(mundo.getByRole('button', { name: 'Volver a los nombres' })).toBeFocused();
+  await expect(mundo.locator('.nb-mundo-pasaje')).toHaveCount(2);
+  await mundo.getByRole('button', { name: 'Con Macondo, 3 pasajes' }).click();
+  await expect(mundo.locator('.nb-mundo-pasaje')).toHaveCount(1);
+  expect((await argumentosDe(page, 'world_passages')).at(-1)).toMatchObject({
+    name: 'Aureliano Buendía',
+    with: 'Macondo',
+    whole: false
+  });
+  await mundo.locator('.nb-mundo-pasaje').click();
   await expect
     .poll(async () =>
       (
@@ -4693,6 +5259,81 @@ test('los nombres del libro se calculan al desplegarlos y cada sitio lleva a su 
       ).some((l) => l.locator.locations.fragments[0] === '#char=113')
     )
     .toBe(true);
+  await mundo.getByRole('button', { name: 'Volver a los nombres' }).click();
+  await expect(mundo.getByRole('button', { name: /^Aureliano Buendía/ })).toBeFocused();
+});
+
+test('dos nombres se unen y se separan, y uno se quita y se devuelve', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+  await page.keyboard.press('n');
+  const mundo = page.locator('.nb-mundo');
+  const fila = (nombre: string) => mundo.locator(`.nb-mundo-fila[data-nombre="${nombre}"]`);
+
+  await fila('José Arcadio Buendía').click();
+  await mundo.getByRole('button', { name: 'Es el mismo que otro' }).click();
+  await expect(mundo.getByText('¿Con quién es el mismo José Arcadio Buendía?')).toBeVisible();
+  await expect(fila('José Arcadio Buendía')).toHaveCount(0);
+  await fila('Aureliano Buendía').click();
+  await expect(mundo.getByText('Incluye José Arcadio Buendía')).toBeVisible();
+  await expect(mundo.getByText('21 menciones')).toBeVisible();
+  await mundo.getByRole('button', { name: 'Separar' }).click();
+  await expect(mundo.getByText('12 menciones')).toBeVisible();
+
+  await mundo.getByRole('button', { name: 'Quitar de la lista' }).click();
+  await expect(fila('Aureliano Buendía')).toHaveCount(0);
+  await mundo.getByRole('button', { name: 'Devolver Aureliano Buendía' }).click();
+  await expect(fila('Aureliano Buendía')).toBeVisible();
+});
+
+/*
+ * # Tu año de lectura
+ */
+test('tu año se abre desde el perfil, cambia de año y vuelve a su sitio', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Tu lectura', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver tu año' }).click();
+  const anio = page.locator('.nb-anio');
+  await expect(anio.getByRole('heading', { name: 'Tu 2026 en libros' })).toBeVisible();
+  await expect(anio.getByText('libros terminados')).toBeVisible();
+  await expect(anio.locator('.nb-anio-calendario li')).toHaveCount(365);
+  await expect(anio.locator('.nb-anio-estante li')).toHaveCount(9);
+  await expect(anio.getByText('16 de agosto')).toBeVisible();
+
+  const antes = await anio.locator('blockquote').innerText();
+  await anio.getByRole('button', { name: 'Otra frase' }).click();
+  await expect(anio.locator('blockquote')).not.toHaveText(antes);
+
+  await anio.getByRole('button', { name: 'Año' }).click();
+  await page.getByRole('option', { name: '2025' }).click();
+  await expect(anio.getByText('En 2025 no hay lecturas guardadas.')).toBeVisible();
+  await expect(anio.getByRole('button', { name: 'Crear imagen' })).toHaveCount(0);
+
+  await anio.getByRole('button', { name: 'Volver a tu perfil' }).click();
+  await expect(page.getByRole('button', { name: 'Ver tu año' })).toBeFocused();
+});
+
+test('la imagen del año se ve antes de guardarla y se guarda como PNG', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Tu lectura', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver tu año' }).click();
+  await page.getByRole('button', { name: 'Crear imagen' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Tu año en una imagen' });
+  const lienzo = dialogo.locator('canvas');
+  const huella = () => lienzo.evaluate((c) => (c as HTMLCanvasElement).toDataURL().length);
+  const guardar = dialogo.getByRole('button', { name: 'Guardar imagen' });
+  await expect(guardar).toBeEnabled();
+  expect(await lienzo.evaluate((c) => [c.width, c.height])).toEqual([1080, 1920]);
+  const conTodo = await huella();
+  await dialogo.getByRole('switch', { name: 'Con las portadas' }).click();
+  await expect.poll(huella).not.toBe(conTodo);
+
+  await guardar.click();
+  await expect(dialogo).toHaveCount(0);
+  const guardadas = (await argumentosDe(page, 'save_year_image')) as { image: number[] }[];
+  expect(guardadas).toHaveLength(1);
+  expect(guardadas[0]?.image.slice(0, 4)).toEqual([0x89, 0x50, 0x4e, 0x47]);
 });
 
 /*
@@ -5242,4 +5883,188 @@ test('ajustes muestra acceso de NB Hub y copias automáticas en biblioteca', asy
     });
     expect(llamada?.args.dias).toBe(7);
   }).toPass();
+});
+
+// El narrador en pantalla es un adorno de la voz: sale con ella, no tapa el texto y no
+// deja nada que el teclado o el lector de pantalla tengan que atravesar.
+test('el narrador sale al sonar la voz, junto al texto y sin taparlo, y se recuerda', async ({
+  page
+}) => {
+  await montarPuente(page, { narrado: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+  await page.keyboard.press('v');
+  const panel = page.getByRole('complementary', { name: 'Lectura en voz alta' });
+  const lectura = page.locator('.nb-lectura');
+  await panel.getByRole('switch', { name: 'Narrador en pantalla' }).click();
+  await panel.getByRole('radio', { name: 'Otto' }).click();
+  // Callado no hay nada que narrar: el libro sigue entero.
+  await expect(lectura.locator('.nb-narrador')).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Escuchar desde donde voy' }).click();
+  await expect(lectura.locator('.nb-narrador')).toBeVisible();
+  await expect(lectura.locator('.nb-narrador')).toHaveAttribute('aria-hidden', 'true');
+  await expect(lectura.locator('.nb-narrador-globo')).toContainText('Muchos años después');
+
+  for (const donde of ['A la derecha del libro', 'A la izquierda del libro']) {
+    await panel.getByLabel('Dónde', { exact: true }).first().click();
+    await page.getByRole('option', { name: donde }).click();
+    await expect
+      .poll(async () => {
+        const [libro, quien] = await Promise.all([
+          lectura.locator('.nb-superficie').boundingBox(),
+          lectura.locator('.nb-lectura-narrador').boundingBox()
+        ]);
+        if (!libro || !quien) return false;
+        return quien.x >= libro.x + libro.width - 1 || quien.x + quien.width <= libro.x + 1;
+      })
+      .toBe(true);
+  }
+
+  // En una esquina, se elige cuál y de qué tamaño.
+  await panel.getByLabel('Dónde', { exact: true }).first().click();
+  await page.getByRole('option', { name: /En una esquina/ }).click();
+  await panel.getByRole('radio', { name: 'Arriba a la izquierda' }).click();
+  await panel.getByRole('radio', { name: 'Grande' }).click();
+  await expect(lectura).toHaveAttribute('data-esquina', 'arriba-izquierda');
+
+  const guardado = (await llamadasA(page, 'update_setting')) as Array<{
+    key: string;
+    value: string;
+  }>;
+  const ultimo = guardado.filter((g) => g.key === 'narrator_stage').at(-1);
+  expect(JSON.parse(ultimo?.value ?? '{}')).toMatchObject({
+    visible: true,
+    quien: 'otto',
+    colocacion: 'cuadro',
+    esquina: 'arriba-izquierda',
+    tamano: 'grande'
+  });
+});
+
+test('en un audiolibro el narrador ocupa el sitio de la portada y se quita', async ({ page }) => {
+  await abrirAudiolibros(page);
+  await page.getByRole('button', { name: 'Seguir escuchando' }).click();
+  const boton = page.getByRole('button', { name: 'Narrador', exact: true });
+  await boton.click();
+  const escucha = page.locator('.nb-escucha');
+  await expect(escucha.locator('.nb-escucha-narrador .nb-narrador')).toBeVisible();
+  await expect(escucha.locator('.nb-escucha-portada')).toHaveCount(0);
+  await expect(escucha.getByText('Dónde', { exact: true })).toHaveCount(0);
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/escucha-narrador.png` });
+
+  // Cerradas las opciones, el narrador y el texto quedan uno junto al otro.
+  await boton.click();
+  const texto = page.getByRole('region', { name: 'Texto', exact: true });
+  await expect(texto).toBeVisible();
+  await expect(escucha.locator('.nb-escucha-narrador')).toBeVisible();
+  if (process.env.NB_VISTA)
+    await page.screenshot({ path: `${process.env.NB_VISTA}/escucha-narrador-texto.png` });
+
+  await boton.click();
+  await escucha.getByRole('switch', { name: 'Narrador en pantalla' }).click();
+  // Cerrar sus opciones no lo vuelve a encender.
+  await boton.click();
+  await expect(escucha.locator('.nb-escucha-portada')).toBeVisible();
+});
+
+// El librero es la misma biblioteca de otra forma: se elige, se abre y se recorre igual.
+test('el librero enseña los lomos, más anchos los libros largos, y se maneja con el teclado', async ({
+  page
+}) => {
+  await montarPuente(page, { obras: 48 });
+  await page.goto('/');
+  await page
+    .locator('.nb-lateral')
+    .getByRole('button', { name: 'Biblioteca', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Ver como librero' }).click();
+  const lomos = page.locator('.nb-tomo');
+  await expect(lomos.first()).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        new Set(await lomos.evaluateAll((l) => l.map((x) => Math.round(x.clientWidth)))).size
+    )
+    .toBeGreaterThan(4);
+
+  await page.getByLabel('Madera').first().click();
+  await page.getByRole('option', { name: 'Roble', exact: true }).click();
+  await expect
+    .poll(async () =>
+      ((await llamadasA(page, 'update_setting')) as Array<{ key: string; value: string }>).some(
+        (g) => g.key === 'library_shelf' && g.value.startsWith('roble:')
+      )
+    )
+    .toBe(true);
+
+  await lomos.first().focus();
+  await page.keyboard.press('Tab');
+  await expect(lomos.nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Macondo era entonces')).toBeVisible();
+});
+
+/** Pone un final de libro que no cabe en la ventana, y baja hasta él. */
+async function leerHastaElFinal(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  const texto = page.locator('.nb-texto');
+  await expect(texto).toBeVisible();
+  const ultimo = await texto.evaluate((t) => {
+    const p = document.createElement('p');
+    p.textContent = 'Y así acabó la historia de la última casa del pueblo.';
+    p.style.paddingTop = '150vh';
+    const fin = document.createElement('p');
+    fin.textContent = 'FIN';
+    t.append(p, fin);
+    return p.textContent;
+  });
+  await page.locator('.nb-superficie').evaluate((e) => {
+    e.scrollTo(0, 0);
+    e.scrollTo(e.scrollWidth, e.scrollHeight);
+  });
+  await expect
+    .poll(async () => {
+      const citas = (await llamadasA(page, 'locator_for_selection')) as { quote: string }[];
+      return citas.at(-1)?.quote;
+    })
+    .toBe(ultimo);
+}
+
+/** Lo que se lleva leído según la última posición guardada. */
+async function avanceGuardado(page: Page) {
+  const todas = (await llamadasA(page, 'save_progress')) as {
+    locator: { locations: { totalProgression?: number } };
+  }[];
+  return todas.at(-1)?.locator.locations.totalProgression;
+}
+
+test('leído hasta el final cuenta como terminado, aunque acabe en un «FIN» suelto', async ({
+  page
+}) => {
+  await leerHastaElFinal(page);
+  await expect.poll(() => avanceGuardado(page)).toBe(1);
+});
+
+test('el final de un capítulo que no es el último no termina el libro', async ({ page }) => {
+  await montarPuente(page, { capitulos: 3 });
+  await leerHastaElFinal(page);
+  await expect.poll(() => avanceGuardado(page)).toBeLessThan(1);
+});
+
+test('el índice abierto sigue a la lectura', async ({ page }) => {
+  await montarPuente(page, { capitulos: 3 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page
+    .getByRole('button', { name: /índice/i })
+    .first()
+    .click();
+  const aqui = page.locator('.nb-entrada[aria-current]');
+  await expect(aqui).toContainText('Capítulo 1');
+  await page.locator('.nb-entrada').filter({ hasText: 'Capítulo 3' }).click();
+  await expect(aqui).toContainText('Capítulo 3');
 });

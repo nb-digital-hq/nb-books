@@ -73,6 +73,14 @@ fn preparar_estado(nombre: &str) -> (AppState, tempdir::Guard) {
         &modelos,
         nb_books_lib::ai::presupuesto::Presupuesto::de_fabrica(4),
     );
+    let voces = std::sync::Arc::new(nb_books_lib::voice::locutores::Voces {
+        neuronal: std::sync::Arc::clone(&voz_neuronal),
+        locutores: nb_books_lib::voice::locutores::Locutores::nuevos(
+            &modelos,
+            nb_books_lib::ai::presupuesto::Presupuesto::de_fabrica(4),
+            nb_books_lib::medidas::Medidas::en_memoria(),
+        ),
+    });
     let repaso_en = paths.cache.join("repaso");
     let db_para_audio = db.clone();
     let db_para_documentos = db.clone();
@@ -83,6 +91,7 @@ fn preparar_estado(nombre: &str) -> (AppState, tempdir::Guard) {
         AppState {
             movil,
             puente,
+            carpeta_modelos: paths.models(),
             paths,
             db,
             // Una base recién creada, como la de un perfil nuevo.
@@ -90,14 +99,15 @@ fn preparar_estado(nombre: &str) -> (AppState, tempdir::Guard) {
             // Arranque limpio: no hubo nada que recuperar.
             recovery: None,
             voice: nb_books_lib::voice::Narrator::start(bus_para_voz),
-            voz_neuronal: std::sync::Arc::clone(&voz_neuronal),
+            voz_neuronal,
+            voces: std::sync::Arc::clone(&voces),
             audio: nb_books_lib::voice::preparacion::Preparador::nuevo(
                 db_para_audio,
                 std::sync::Arc::new(nb_books_lib::ai::generacion::DeLaBiblioteca {
                     db: db_para_documentos,
                     registry: std::sync::Arc::clone(&readers),
                 }),
-                voz_neuronal as std::sync::Arc<dyn nb_books_lib::voice::neuronal::Sintetizador>,
+                voces as std::sync::Arc<dyn nb_books_lib::voice::neuronal::Sintetizador>,
                 &paths_audio,
                 bus_para_audio,
             ),

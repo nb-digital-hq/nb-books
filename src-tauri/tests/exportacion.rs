@@ -366,7 +366,9 @@ fn exportar_borrar_e_importar_devuelve_una_biblioteca_equivalente() {
     // Con V47 se incorpora `backup_frequency` (mientras que `backup_folder` y
     // `backup_last_at` quedan locales al equipo). Seguir en la bandeja también es
     // del equipo, de su escritorio, y no viaja.
-    assert_eq!(antes.settings.len(), 47);
+    //
+    // El librero y el narrador en pantalla son gusto de quien lee: viajan.
+    assert_eq!(antes.settings.len(), 51);
     assert!(antes.settings.iter().all(|s| s.key != "accent_color"));
     assert!(
         antes.settings.iter().all(|s| !matches!(

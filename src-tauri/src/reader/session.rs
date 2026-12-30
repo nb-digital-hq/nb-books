@@ -57,6 +57,10 @@ pub struct SessionInfo {
     /// recomendación, desde una anotación— y en esos casos la interfaz no tenía
     /// forma de nombrar lo que estaba leyendo.
     pub title: String,
+    /// Sus autores, ya unidos, por lo mismo que el título.
+    pub authors: Option<String>,
+    /// Si tiene portada que pedir.
+    pub has_cover: bool,
     /// Idioma de la edición, como etiqueta BCP-47, si se conoce.
     ///
     /// Está aquí por la voz. Sin él, leer en alto usaba la primera voz del
@@ -179,6 +183,9 @@ pub struct ReadingSession {
     /// Posición actual. Detrás de un cerrojo porque la interfaz la mueve desde
     /// un comando y el resto de la sesión se comparte por referencia.
     actual: Mutex<Locator>,
+    /// Lo más lejos que se ha leído, de 0 a 1: lo que se puede contar del libro sin
+    /// destriparlo. Volver atrás no lo baja, y saltar adelante a mirar no lo sube.
+    alcance: Mutex<f64>,
     db: Database,
     tracker: std::sync::Arc<ProgressTracker>,
     /// Fila de `reading_sessions` que esta sesión abrió, si se pudo abrir.
@@ -198,7 +205,7 @@ pub struct ReadingSession {
     /// Viven lo que vive el documento abierto y no se guardan: el disco que cuestan
     /// es cero. Recalcularlos cada vez que se abre el panel sería volver a recorrer
     /// el libro entero por algo que no ha cambiado.
-    entidades: std::sync::OnceLock<crate::entidades::EntityIndex>,
+    recorrido: std::sync::OnceLock<crate::mundo::Recorrido>,
 }
 
 impl ReadingSession {
@@ -271,6 +278,9 @@ impl ReadingSession {
             tracing::info!("el progreso guardado se restauró de forma aproximada");
         }
 
+        // Sin poder leer las sesiones se cuenta menos, nunca más.
+        let alcance = progress::alcance(&conn, &archivo.edition_id).unwrap_or(0.0);
+
         let registro = match progress::open_session(&conn, &archivo.edition_id, &locator) {
             Ok(id) => Some(id),
             Err(error) => {
@@ -292,10 +302,16 @@ impl ReadingSession {
             )
             .unwrap_or_default();
 
+        let ficha = crate::browse::items_por_id(&conn, std::slice::from_ref(&archivo.edition_id))
+            .unwrap_or_default()
+            .pop();
+
         let info = SessionInfo {
             file_id: archivo.id.clone(),
             edition_id: archivo.edition_id.clone(),
             title: titulo,
+            has_cover: ficha.as_ref().is_some_and(|f| f.cover_path.is_some()),
+            authors: ficha.and_then(|f| f.authors),
             language: idioma.filter(|l| !l.trim().is_empty()),
             media_type: archivo.media_type.clone(),
             capabilities: provider.capabilities(),
@@ -316,11 +332,12 @@ impl ReadingSession {
             info,
             provider,
             actual: Mutex::new(locator),
+            alcance: Mutex::new(alcance),
             db: db.clone(),
             tracker,
             registro,
             monitor,
-            entidades: std::sync::OnceLock::new(),
+            recorrido: std::sync::OnceLock::new(),
         })
     }
 
@@ -328,6 +345,24 @@ impl ReadingSession {
     #[must_use]
     pub fn info(&self) -> &SessionInfo {
         &self.info
+    }
+
+    /// Lo que se le devuelve al volver a pedir un documento que ya estaba abierto.
+    ///
+    /// `info` lleva la posición de cuando se abrió. Si la ventana se recarga con el libro
+    /// abierto, su memoria se pierde y la de aquí no: con `info` volvía al principio.
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Self::current`].
+    pub fn info_al_dia(&self) -> NbResult<SessionInfo> {
+        let locator = self.current()?;
+        let movida = locator != self.info.locator;
+        Ok(SessionInfo {
+            locator,
+            approximate: self.info.approximate && !movida,
+            ..self.info.clone()
+        })
     }
 
     /// Capacidades del formato abierto.
@@ -411,7 +446,11 @@ impl ReadingSession {
         // Se guarda el locator que pidió quien llama, no uno reconstruido desde
         // la posición resuelta: el original lleva la cita, y perderla dejaría a
         // la siguiente resolución sin el segundo escalón de la cascada.
-        *self.actual.lock().map_err(|_| NbError::Internal)? = locator.clone();
+        let anterior = {
+            let mut actual = self.actual.lock().map_err(|_| NbError::Internal)?;
+            std::mem::replace(&mut *actual, locator.clone())
+        };
+        self.avanzar(&anterior, locator)?;
 
         // Apuntar no es escribir: el registrador agrupa. Un fallo aquí no puede
         // impedir moverse por el documento, así que se registra y se sigue.
@@ -423,6 +462,19 @@ impl ReadingSession {
         }
 
         Ok(resolucion)
+    }
+
+    /// Sube lo leído si se ha seguido leyendo ([`crate::mundo::avanzar`]).
+    fn avanzar(&self, desde: &Locator, hasta: &Locator) -> NbResult<()> {
+        let (Some(desde), Some(hasta)) = (
+            desde.locations.total_progression,
+            hasta.locations.total_progression,
+        ) else {
+            return Ok(());
+        };
+        let mut alcance = self.alcance.lock().map_err(|_| NbError::Internal)?;
+        *alcance = crate::mundo::avanzar(*alcance, desde, hasta);
+        Ok(())
     }
 
     /// Escribe la última posición apuntada sin cerrar el documento.
@@ -489,50 +541,69 @@ impl ReadingSession {
         })
     }
 
-    /// Los nombres del libro con dónde aparecen, calculados una vez.
-    ///
-    /// # Errors
-    ///
-    /// [`NbError::FormatUnsupported`] si el documento no tiene texto.
-    pub fn entities(&self) -> NbResult<crate::entidades::EntityIndex> {
-        if let Some(hecho) = self.entidades.get() {
-            return Ok(hecho.clone());
+    fn recorrido(&self) -> NbResult<&crate::mundo::Recorrido> {
+        if let Some(hecho) = self.recorrido.get() {
+            return Ok(hecho);
         }
-        let indice =
-            self.sin_tumbar("entities", || crate::entidades::construir(&*self.provider))?;
-        let _ = self.entidades.set(indice.clone());
-        Ok(indice)
+        let nuevo =
+            self.sin_tumbar("recorrido", || crate::mundo::Recorrido::de(&*self.provider))?;
+        Ok(self.recorrido.get_or_init(|| nuevo))
     }
 
-    /// Dónde aparece un nombre del libro: según el índice de búsqueda si está, y si
-    /// no, según el recorrido del texto.
+    /// Hasta dónde se puede contar: lo más lejos que se ha leído, o por donde va la
+    /// lectura si va más allá. Nada si se pide entero.
+    fn hasta(&self, entero: bool) -> NbResult<Option<f64>> {
+        if entero {
+            return Ok(None);
+        }
+        let aqui = self.current()?.locations.total_progression.unwrap_or(0.0);
+        let alcance = *self.alcance.lock().map_err(|_| NbError::Internal)?;
+        Ok(Some(aqui.max(alcance)))
+    }
+
+    /// Quién sale en el libro, dónde y con quién se cruza: hasta donde se ha leído, o
+    /// en todo él si se pide `entero`.
     ///
     /// # Errors
     ///
     /// [`NbError::FormatUnsupported`] si el documento no tiene texto, o
     /// [`NbError::StorageFailure`] si la base no responde.
-    pub fn entity_places(&self, nombre: &str) -> NbResult<crate::entidades::EntityPlaces> {
-        let conn = self.db.connection()?;
-        if let Some(places) =
-            crate::entidades::sitios_del_indice(&conn, &self.info.edition_id, nombre)?
-        {
-            return Ok(crate::entidades::EntityPlaces {
-                places,
-                from_index: true,
-            });
-        }
-        drop(conn);
-        let places = self
-            .entities()?
-            .entities
-            .into_iter()
-            .find(|e| e.name == nombre)
-            .map(|e| e.places)
-            .unwrap_or_default();
-        Ok(crate::entidades::EntityPlaces {
-            places,
-            from_index: false,
+    pub fn world(&self, entero: bool) -> NbResult<crate::mundo::BookWorld> {
+        let ajustes = crate::mundo::ajustes(&*self.db.connection()?, &self.info.edition_id)?;
+        Ok(self.recorrido()?.mundo(self.hasta(entero)?, &ajustes))
+    }
+
+    /// Los pasajes donde sale un nombre, o donde coincide con otro.
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Self::world`].
+    pub fn world_passages(
+        &self,
+        nombre: &str,
+        otro: Option<&str>,
+        entero: bool,
+    ) -> NbResult<Vec<crate::mundo::WorldPassage>> {
+        let ajustes = crate::mundo::ajustes(&*self.db.connection()?, &self.info.edition_id)?;
+        let hasta = self.hasta(entero)?;
+        let recorrido = self.recorrido()?;
+        self.sin_tumbar("world_passages", || {
+            recorrido.pasajes(&*self.provider, nombre, otro, hasta, &ajustes)
         })
+    }
+
+    /// Corrige un nombre del libro: unirlo a otro, quitarlo o devolverlo.
+    ///
+    /// # Errors
+    ///
+    /// Los de [`crate::mundo::corregir`].
+    pub fn change_name(&self, nombre: &str, cambio: &crate::mundo::NameChange) -> NbResult<()> {
+        crate::mundo::corregir(
+            &mut *self.db.connection()?,
+            &self.info.edition_id,
+            nombre,
+            cambio,
+        )
     }
 
     /// La narración que trae el propio libro para un capítulo, si la trae.
@@ -588,6 +659,17 @@ impl ReadingSession {
     pub fn locator_for_quote(&self, quote: &str) -> NbResult<Locator> {
         let pista = self.current()?.locations.total_progression;
         self.provider.locator_for_quote(quote, pista)
+    }
+
+    /// Como [`Self::locator_for_quote`], con el texto que va justo antes de lo
+    /// seleccionado: distingue dos apariciones de la misma palabra en la página.
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Self::locator_for_quote`].
+    pub fn locator_for_selection(&self, quote: &str, before: &str) -> NbResult<Locator> {
+        let pista = self.current()?.locations.total_progression;
+        self.provider.locator_for_selection(quote, pista, before)
     }
 
     /// Texto plano alrededor de la posición actual.

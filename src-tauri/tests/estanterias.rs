@@ -394,3 +394,65 @@ fn idioma_formato_y_anio_son_estanterias_que_abren_su_filtro() {
     assert_eq!(contar(BrowseFilter::Year("2001".into())), 1);
     assert_eq!(contar(BrowseFilter::Format("application/pdf".into())), 0);
 }
+
+/// La página de un autor reparte lo suyo: series con sus libros, colecciones
+/// (manuales y por regla) con cuántos suyos tiene cada una, y cuántos de sus
+/// libros están empezados y terminados. Nada de otro autor se cuela.
+#[test]
+fn la_pagina_de_un_autor_separa_sus_series_sus_colecciones_y_lo_leido() {
+    use nb_books_lib::browse::author_overview;
+    use nb_books_lib::collections::{Collection, CollectionOrigin, Condition, Rule};
+
+    let db = Database::open_in_memory().expect("base");
+    let conn = db.connection().expect("conexión");
+
+    let uno = edicion(&conn, "Faro I", Some("El faro"));
+    let dos = edicion(&conn, "Faro II", Some("El faro"));
+    let suelta = edicion(&conn, "Manual de islas", None);
+    let ajena = edicion(&conn, "Ajena", Some("El faro"));
+    for e in [&uno, &dos, &suelta] {
+        autor(&conn, e, "Autora");
+    }
+    autor(&conn, &ajena, "Otra");
+
+    let favoritos = Collection::create_manual(&conn, "Favoritos", CollectionOrigin::Personal)
+        .expect("colección");
+    Collection::add(&conn, &favoritos.id, &uno).expect("alta");
+    Collection::add(&conn, &favoritos.id, &ajena).expect("alta");
+    let vacia =
+        Collection::create_manual(&conn, "Sin ella", CollectionOrigin::Personal).expect("vacía");
+    Collection::add(&conn, &vacia.id, &ajena).expect("alta");
+    Collection::create_rule(
+        &conn,
+        "Manuales",
+        CollectionOrigin::Personal,
+        &Rule::new(vec![Condition::TitleContains("manual".to_owned())]).expect("regla"),
+    )
+    .expect("por regla");
+
+    let avance = |edicion: &str, total: f64| {
+        conn.execute(
+            "INSERT INTO progress (edition_id, locator) VALUES (?1, json_object('locations', json_object('totalProgression', ?2)))",
+            rusqlite::params![edicion, total],
+        )
+        .expect("progreso");
+    };
+    avance(&uno, 1.0);
+    avance(&dos, 0.4);
+    avance(&ajena, 0.5);
+
+    let pagina = author_overview(&conn, "Autora").expect("página");
+    assert_eq!(pagina.books, 3);
+    assert_eq!(pagina.started, 1, "solo Faro II está a medias");
+    assert_eq!(pagina.finished, 1, "Faro I está terminado");
+    assert_eq!(pagina.series.len(), 1);
+    assert_eq!(pagina.series[0].key, "El faro");
+    assert_eq!(pagina.series[0].count, 2, "la serie cuenta solo los suyos");
+
+    let colecciones: Vec<(&str, u32)> = pagina
+        .collections
+        .iter()
+        .map(|c| (c.name.as_str(), c.members))
+        .collect();
+    assert_eq!(colecciones, vec![("Favoritos", 1), ("Manuales", 1)]);
+}

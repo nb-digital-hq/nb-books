@@ -62,6 +62,11 @@ export class VozDelRuntime implements ProveedorDeVoz {
   /** Tramo que se está diciendo, para saber a quién avisar cuando termine. */
   private enCurso: { tramo: Tramo; escucha: EscuchaDeVoz } | null = null;
 
+  /** Lo que se estaba diciendo al pausar. El sintetizador no sabe esperar: se repite. */
+  private enPausa: { tramo: Tramo; opciones: OpcionesDeVoz; escucha: EscuchaDeVoz } | null = null;
+
+  private opciones: OpcionesDeVoz = { voz: null, velocidad: 1 };
+
   private desuscribir: (() => void) | null = null;
 
   /**
@@ -130,6 +135,8 @@ export class VozDelRuntime implements ProveedorDeVoz {
 
   hablar(tramo: Tramo, opciones: OpcionesDeVoz, escucha: EscuchaDeVoz): void {
     this.enCurso = { tramo, escucha };
+    this.opciones = opciones;
+    this.enPausa = null;
 
     // Sin alineación por palabra, el tramo entero es la marca. Es lo mínimo
     // para que el seguimiento visual exista, y se emite ya para que el párrafo
@@ -155,18 +162,28 @@ export class VozDelRuntime implements ProveedorDeVoz {
    * cambiar la velocidad, y es preferible a una pausa que no pausa.
    */
   pausar(): void {
+    const curso = this.enCurso && { ...this.enCurso, opciones: this.opciones };
     this.parar();
+    this.enPausa = curso;
   }
 
   reanudar(): void {
-    // Lo reanuda quien lleva la máquina, volviendo a mandar el tramo: este
-    // proveedor no guarda dónde se quedó porque el sintetizador tampoco.
+    // Desde el principio de la frase: el sintetizador no guarda dónde se quedó.
+    const curso = this.enPausa;
+    if (curso) this.hablar(curso.tramo, curso.opciones, curso.escucha);
   }
 
   parar(): void {
     this.enCurso = null;
+    this.enPausa = null;
     void voiceStop().catch(() => {
       // Parar algo que ya no suena no es un error.
     });
+  }
+
+  /** Deja de escuchar los avisos. Para quien lo usa un rato, como la prueba de Ajustes. */
+  soltar(): void {
+    this.desuscribir?.();
+    this.desuscribir = null;
   }
 }

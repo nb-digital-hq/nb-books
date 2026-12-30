@@ -632,3 +632,287 @@ fn la_portada_se_sirve_aunque_la_rejilla_ya_la_redujera_a_miniatura() {
         "un nombre con ruta no sale de la carpeta de portadas"
     );
 }
+
+/// El audiolibro llega al teléfono con sus capítulos y sus frases, solo si eligió
+/// el libro, y por dónde se va es lo mismo en los dos lados.
+#[test]
+fn un_audiolibro_se_escucha_en_el_telefono_y_sigue_en_el_pc() {
+    let b = banco("audiolibro");
+    let token = emparejado(&b);
+    let audio = b._dir.join("datos").join("audio");
+    std::fs::create_dir_all(&audio).expect("carpeta de audio");
+    std::fs::write(audio.join("a1.ogg"), b"OggS de mentira").expect("audio");
+    let conn = b.db.connection().expect("conexión");
+    conn.execute(
+        "INSERT INTO audio_sections (id, edition_id, scope_key, title, voice, model_rev,
+                                     file_name, bytes, duration_ms, fragments)
+         VALUES ('a1', ?1, '', 'Libro', 'voz', 'r1', 'a1.ogg', 15, 60000, 2)",
+        [&b.edicion],
+    )
+    .expect("preparación");
+    conn.execute_batch(
+        r##"INSERT INTO audio_marks VALUES
+             ('a1', 0, 0, 30000, '{"href":"c1.xhtml","mediaType":"application/xhtml+xml","locations":{"progression":0.0}}'),
+             ('a1', 1, 30000, 60000, '{"href":"c2.xhtml","mediaType":"application/xhtml+xml","locations":{"fragments":["#char=40"],"progression":0.0}}');
+           INSERT INTO audio_lines VALUES
+             ('a1', 0, 0, 0, 30000, 'Una frase.', 1),
+             ('a1', 1, 1, 30000, 50000, 'Otra frase.', 1),
+             ('a1', 2, 1, 50000, 60000, 'Y otra más.', 0);
+           INSERT INTO audio_chapters VALUES
+             ('a1', 0, 'Uno', 0, 30000), ('a1', 1, 'Dos', 30000, 60000);"##,
+    )
+    .expect("frases");
+
+    let leer = |ruta: &str| pedir(b.puerto, "GET", ruta, Some(&token), None, "");
+    assert_eq!(
+        leer("/api/v1/audiolibros").json()["audiolibros"],
+        json!([]),
+        "sin elegir el libro no se anuncia"
+    );
+    assert_eq!(leer("/api/v1/audiolibros/a1").estado, 404);
+    assert_eq!(leer("/api/v1/audio/a1").estado, 404);
+
+    pedir(
+        b.puerto,
+        "POST",
+        "/api/v1/seleccion",
+        Some(&token),
+        Some(&json!({"todo": true})),
+        "",
+    );
+    let lista = leer("/api/v1/audiolibros").json();
+    assert_eq!(lista["audiolibros"][0]["id"], "a1");
+    assert_eq!(lista["audiolibros"][0]["bytes"], 15);
+    assert_eq!(lista["audiolibros"][0]["entero"], true);
+    assert_eq!(lista["audiolibros"][0]["posicion_ms"], Value::Null);
+
+    let libro = leer("/api/v1/audiolibros/a1").json();
+    assert_eq!(libro["capitulos"][1]["titulo"], "Dos");
+    assert_eq!(libro["marcas"][1]["locator"]["href"], "c2.xhtml");
+    assert_eq!(
+        libro["frases"][1],
+        json!([30000, 50000, "Otra frase.", true, 40])
+    );
+    assert_eq!(
+        libro["frases"][2][4], 52,
+        "no cuenta lo que va antes en su marca"
+    );
+    assert_eq!(libro["frases"][0][4], Value::Null);
+
+    let tramo = pedir(
+        b.puerto,
+        "GET",
+        "/api/v1/audio/a1",
+        Some(&token),
+        None,
+        "Range: bytes=0-3\r\n",
+    );
+    assert_eq!(tramo.estado, 206);
+    assert_eq!(tramo.cuerpo, b"OggS");
+
+    let subida = pedir(
+        b.puerto,
+        "POST",
+        "/api/v1/cambios",
+        Some(&token),
+        Some(&json!({"escuchas": [
+            {"id": "a1", "posicion_ms": 41000, "actualizado_en": "2026-12-28T10:00:00.000Z"},
+            {"id": "ya-no-existe", "posicion_ms": 1, "actualizado_en": "2026-12-28T10:00:00.000Z"}
+        ]})),
+        "",
+    );
+    assert_eq!(
+        subida.json()["resultado"]["rechazados"],
+        json!(["ya-no-existe"])
+    );
+    assert_eq!(
+        leer("/api/v1/audiolibros").json()["audiolibros"][0]["posicion_ms"],
+        41000
+    );
+}
+
+/// Una tarjeta escrita en el teléfono entra como propia, se repasa en el mismo
+/// envío, se corrige con la última edición y se quita. Las generadas, no.
+#[test]
+fn una_tarjeta_escrita_en_el_telefono_llega_al_pc() {
+    let b = banco("tarjetas");
+    let token = emparejado(&b);
+    pedir(
+        b.puerto,
+        "POST",
+        "/api/v1/seleccion",
+        Some(&token),
+        Some(&json!({"todo": true})),
+        "",
+    );
+    let id = "0123456789abcdef0123456789abcdef";
+    let tarjeta = |anverso: &str, editada: Value, borrada: bool| {
+        json!({"id": id, "edicion": b.edicion, "anverso": anverso, "reverso": "Una respuesta",
+               "creada_en": "2026-01-01T10:00:00.000Z", "editada_en": editada,
+               "borrada": borrada})
+    };
+    let subir = |envio: &Value| {
+        let r = pedir(
+            b.puerto,
+            "POST",
+            "/api/v1/cambios",
+            Some(&token),
+            Some(envio),
+            "",
+        );
+        assert_eq!(r.estado, 200);
+        r.json()["resultado"]["rechazados"].clone()
+    };
+    let anverso = || -> Option<String> {
+        b.db.connection()
+            .expect("conexión")
+            .query_row("SELECT max(front) FROM study_cards", [], |f| f.get(0))
+            .expect("consulta")
+    };
+
+    let primera = json!({
+        "tarjetas": [tarjeta("¿Primera?", Value::Null, false)],
+        "repasos": [{"id": "r1", "tarjeta": id, "calificacion": "good",
+                     "repasado_en": "2026-01-02T10:00:00.000Z"}]});
+    assert_eq!(subir(&primera), json!([]));
+    assert_eq!(subir(&primera), json!([]), "reenviar no cambia nada");
+    let (plantilla, repasos): (String, i64) =
+        b.db.connection()
+            .expect("conexión")
+            .query_row(
+                "SELECT template, repetitions FROM study_cards WHERE id = ?1",
+                [id],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )
+            .expect("tarjeta");
+    assert_eq!((plantilla.as_str(), repasos), ("propia@1", 1));
+
+    let nueva = json!("2026-01-03T10:00:00.000Z");
+    let vieja = json!("2026-01-02T10:00:00.000Z");
+    assert_eq!(
+        subir(&json!({"tarjetas": [tarjeta("¿Corregida?", nueva, false)]})),
+        json!([])
+    );
+    assert_eq!(
+        subir(&json!({"tarjetas": [tarjeta("¿Atrasada?", vieja, false)]})),
+        json!([])
+    );
+    assert_eq!(anverso().as_deref(), Some("¿Corregida?"));
+
+    // Una que se contesta a sí misma no entra.
+    let mala = json!({"tarjetas": [{"id": "mala", "edicion": b.edicion, "anverso": "Igual",
+        "reverso": "igual", "creada_en": "2026-01-01T10:00:00.000Z"}]});
+    assert_eq!(subir(&mala), json!(["mala"]));
+
+    // Una generada no se edita ni se borra desde el teléfono.
+    b.db.connection()
+        .expect("conexión")
+        .execute(
+            "UPDATE study_cards SET template = 'estudio.tarjetas@1' WHERE id = ?1",
+            [id],
+        )
+        .expect("generada");
+    let edicion =
+        json!({"tarjetas": [tarjeta("¿Tocada?", json!("2026-02-01T10:00:00.000Z"), false)]});
+    assert_eq!(subir(&edicion), json!([id]));
+    let baja = json!({"tarjetas": [tarjeta("¿Tocada?", Value::Null, true)]});
+    subir(&baja);
+    assert_eq!(anverso().as_deref(), Some("¿Corregida?"));
+
+    b.db.connection()
+        .expect("conexión")
+        .execute("UPDATE study_cards SET template = 'propia@1'", [])
+        .expect("propia otra vez");
+    subir(&baja);
+    assert_eq!(anverso(), None);
+}
+
+/// Lo que se corrige de «Quién es quién» en el teléfono llega al PC en orden, y
+/// repetirlo no cambia nada. Vuelve en la ficha de la edición.
+#[test]
+fn corregir_un_nombre_en_el_telefono_llega_al_pc() {
+    let b = banco("nombres");
+    let token = emparejado(&b);
+    let pedir_a = |metodo: &str, ruta: &str, cuerpo: Option<&Value>| {
+        let r = pedir(b.puerto, metodo, ruta, Some(&token), cuerpo, "");
+        assert_eq!(r.estado, 200);
+        r.json()
+    };
+    pedir_a("POST", "/api/v1/seleccion", Some(&json!({"todo": true})));
+    let cambio = |id: &str, edicion: &str, nombre: &str, cambio: Value| json!({"id": id, "edicion": edicion, "nombre": nombre, "cambio": cambio});
+    let envio = json!({"nombres": [
+        cambio("n1", &b.edicion, "Aureliano", json!({"kind": "merge", "into": "Aureliano Buendía"})),
+        cambio("n2", &b.edicion, "Macondo", json!({"kind": "hide"})),
+        cambio("n3", &b.edicion, "Macondo", json!({"kind": "merge", "into": "macondo"})),
+        cambio("n4", "otra", "Macondo", json!({"kind": "hide"})),
+    ]});
+    for _ in 0..2 {
+        let r = pedir_a("POST", "/api/v1/cambios", Some(&envio));
+        assert_eq!(r["resultado"]["rechazados"], json!(["n3", "n4"]));
+    }
+    let manifiesto = pedir_a("GET", "/api/v1/manifest?since=0&limit=500", None);
+    let ficha = manifiesto["cambios"]
+        .as_array()
+        .expect("cambios")
+        .iter()
+        .find(|c| c["entidad"] == "edicion")
+        .expect("la ficha");
+    let mut nombres = ficha["datos"]["nombres"]
+        .as_array()
+        .expect("nombres")
+        .clone();
+    nombres.sort_by_key(|n| n["clave"].to_string());
+    assert_eq!(
+        nombres,
+        [
+            json!({"clave": "aureliano", "une_a": "aureliano buendia"}),
+            json!({"clave": "macondo", "une_a": null}),
+        ]
+    );
+}
+
+/// Lo largo que es un libro va en su ficha, y al terminar de indexarlo la ficha cambia:
+/// un teléfono que ya la tenía la vuelve a recibir.
+#[test]
+fn el_largo_llega_al_telefono_cuando_el_libro_se_indexa() {
+    let b = banco("largo");
+    let token = emparejado(&b);
+    let pedir_a = |metodo: &str, ruta: &str, cuerpo: Option<&Value>| {
+        let r = pedir(b.puerto, metodo, ruta, Some(&token), cuerpo, "");
+        assert_eq!(r.estado, 200);
+        r.json()
+    };
+    pedir_a("POST", "/api/v1/seleccion", Some(&json!({"todo": true})));
+    let antes = pedir_a("GET", "/api/v1/manifest?since=0&limit=500", None);
+    let ficha = |m: &Value| {
+        m["cambios"]
+            .as_array()
+            .expect("cambios")
+            .iter()
+            .find(|c| c["entidad"] == "edicion")
+            .map(|c| c["datos"]["largo"].clone())
+    };
+    assert_eq!(ficha(&antes), Some(Value::Null));
+
+    let conn = b.db.connection().expect("conexión");
+    for n in 0..3 {
+        conn.execute(
+            "INSERT INTO text_chunks (edition_id, locator) VALUES (?1, ?2)",
+            rusqlite::params![b.edicion, json!({"n": n}).to_string()],
+        )
+        .expect("fragmento");
+    }
+    nb_books_lib::search::set_status(
+        &conn,
+        &b.edicion,
+        &nb_books_lib::search::SearchStatus::Searchable,
+    )
+    .expect("estado");
+    let desde = antes["version_actual"].as_i64().expect("versión");
+    let despues = pedir_a(
+        "GET",
+        &format!("/api/v1/manifest?since={desde}&limit=500"),
+        None,
+    );
+    assert_eq!(ficha(&despues), Some(json!(3)));
+}

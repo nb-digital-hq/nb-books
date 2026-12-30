@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import { idioma, textos } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import type { CollectionSummary } from '$lib/bindings';
 
   import Button from '../Button.svelte';
@@ -32,7 +33,7 @@
     alBorrar
   }: Props = $props();
 
-  const t = $derived(textos().colecciones);
+  const t = $derived(TEXTOS_DE_PANELES[idioma()].colecciones);
   const tb = $derived(textos().biblioteca);
   const cifra = $derived(new Intl.NumberFormat(idioma()));
 

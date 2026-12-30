@@ -136,6 +136,9 @@ jobs:
       - name: Motor de PDF
         run: pnpm pdfium
 
+      - name: Motor de los locutores
+        run: pnpm onnxruntime
+
       # Solo los complementos de GStreamer que la aplicación usa, todos LGPL: el
       # complemento de linuxdeploy copiaría todos los del sistema, incluidos los
       # GPL. Ver scripts/preparar-gstreamer.mjs y docs/developer/deployment/linux.md 2.1.

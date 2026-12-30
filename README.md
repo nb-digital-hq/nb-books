@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
-  <img alt="Version 1.0" src="https://img.shields.io/badge/version-1.0-informational.svg">
+  <img alt="Version 1.1" src="https://img.shields.io/badge/version-1.1-informational.svg">
   <img alt="Platforms: Linux, Windows, macOS" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg">
   <img alt="Built with Rust and Tauri 2" src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-runtime-orange.svg">
   <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte%205-interface-ff3e00.svg">
@@ -48,16 +48,20 @@ replaces the friction between those tools rather than competing with each one fe
 | Area | What you get |
 |---|---|
 | **Reading** | EPUB, PDF and comic archives (CBZ) in one reader; paginated and scroll modes; split view; immersive mode; per-book typography; table of contents and "where am I" for screen readers |
-| **Library** | Referenced folders, content-based identity (a file moved or renamed is still the same work), duplicate detection, shelves, collections, authors, series, subjects and tags |
+| **Library** | Referenced folders, content-based identity (a file moved or renamed is still the same work), duplicate detection, shelves, collections, series, subjects and tags; every author has a page with their series, collections and books; a bookcase view with your books as spines on wooden shelves |
 | **Metadata** | Internal EPUB metadata, Calibre library import, optional online lookup of covers and metadata (with consent) |
 | **Annotations** | Highlights, underlines, strokes, bookmarks and notes, anchored by position-independent locators; export of annotations |
-| **Study** | Linked personal notes with backlinks, note boards with named columns, vocabulary from looked-up words, spaced repetition |
+| **Study** | Today, with the cards due and a review session you can run from the keyboard; challenges made from your own highlights, without AI; your own cards, linked notes with backlinks, note boards, vocabulary from looked-up words and spaced repetition |
+| **Who’s who** | The names that repeat in a book, where each one appears and who shares passages with whom, only as far as you have read, without AI |
+| **Your reading** | Your month of history, the hours you read, the books and authors you spent most time with, and your year in books, which you can save as a picture |
 | **Search** | Full-text search across the library and inside a document; optional semantic search with a local model |
 | **Look up** | Online encyclopedia and translation with explicit network consent; saved vocabulary remains local |
-| **Read aloud** | System voices through Speech Dispatcher, a local neural voice, and audio prepared in advance for whole books |
+| **Read aloud** | Seventeen natural announcers in Spanish, English and Portuguese that run on your computer, the system’s voices, Kokoro or your own service; the sentence being spoken lights up; hear any voice before downloading it |
+| **On-screen narrator** | A pixel-art character who reads to you, beside the book, full screen or in a corner with the text flowing around it; eight characters, six rooms and five seats |
+| **Audiobooks** | Prepare a chapter or a whole book and listen with the text following the voice, chapters, speed and a sleep timer, while you browse or study |
 | **Local AI (optional)** | Local embedding and generative models running on your CPU, downloaded only on request; external providers only if you configure them |
-| **Interface** | Material 3 design, light and dark themes including a low-contrast paper theme, Spanish, English and Portuguese, full keyboard navigation |
-| **Phone** | Optional companion app, NB Books Mobile: choose which books reach your phone, read and annotate them there, and everything syncs back over your local network; the phone can also be the remote of the reader |
+| **Interface** | Material 3 in three design languages (Tonal, Soft and Crisp) and the 100 themes of the suite, light, dark and paper; Spanish, English and Portuguese; full keyboard navigation |
+| **Phone** | Optional companion app, NB Books Mobile: choose which books and audiobooks reach your phone, read, listen and annotate there, and everything syncs back over your local network; the phone can also be the remote of the reader |
 | **Portability** | Export and import of the entire library state; configurable automatic backups (including shared frequency management via NB Hub); diagnostics bundle redacted by design |
 
 ## Privacy guarantees
@@ -91,26 +95,34 @@ More detail in [docs/architecture](docs/architecture/README.md) (Spanish).
 
 [![A short tour of NB Books](docs/assets/screenshots/demo-poster.webp)](docs/assets/video/nb-books-demo.mp4)
 
-*A short tour, made only from real screenshots of the application ([MP4](docs/assets/video/nb-books-demo.mp4)).*
+*A short tour, recorded in the application itself at 60 fps ([MP4](docs/assets/video/nb-books-demo.mp4)).*
 
-| Home | Library | Reader |
+| Home | Library | Bookcase |
 |---|---|---|
-| ![Home: the book in progress, today's reading and what to continue](docs/assets/screenshots/home.webp) | ![Library: covers in a grid, filters and the details of a book](docs/assets/screenshots/library.webp) | ![Reader: the contents and the book map beside the text](docs/assets/screenshots/reader.webp) |
+| ![Home: the book in progress, your reading and what to continue](docs/assets/screenshots/home.webp) | ![Library: covers in a grid, filters and the details of a book](docs/assets/screenshots/library.webp) | ![Bookcase: the books as spines on wooden shelves](docs/assets/screenshots/bookcase.webp) |
+
+| Reader | On-screen narrator | Audiobooks |
+|---|---|---|
+| ![Reader: the contents and the book map beside the text](docs/assets/screenshots/reader.webp) | ![A character reads the book from a corner, with the text flowing around it](docs/assets/screenshots/narrator.webp) | ![An audiobook playing: the narrator and the text following the voice](docs/assets/screenshots/audiobooks.webp) |
+
+| Who’s who | Study | Your year |
+|---|---|---|
+| ![Who’s who: the characters of the book and who shares passages with whom](docs/assets/screenshots/whos-who.webp) | ![Study: the cards due today, challenges and your progress](docs/assets/screenshots/study.webp) | ![Your year in books: every day you read, on a calendar](docs/assets/screenshots/your-year.webp) |
 
 | Split view | Full-text search | Comics and PDF |
 |---|---|---|
 | ![Two books side by side](docs/assets/screenshots/split-view.webp) | ![Search inside every book, offline](docs/assets/screenshots/search.webp) | ![A comic open in the reader](docs/assets/screenshots/comics.webp) |
 
-| Study | Immersive reading | Themes |
+| Immersive reading | Themes | Voices |
 |---|---|---|
-| ![Study: notes, annotations, vocabulary, flashcards and boards](docs/assets/screenshots/study.webp) | ![Only the text, without the interface](docs/assets/screenshots/immersive.webp) | ![Appearance: design languages and themes](docs/assets/screenshots/themes.webp) |
+| ![Only the text, without the interface](docs/assets/screenshots/immersive.webp) | ![Appearance: design languages and themes](docs/assets/screenshots/themes.webp) | ![Settings: announcers you can hear before choosing them](docs/assets/screenshots/settings.webp) |
 
-| Your reading | Settings |
-|---|---|
-| ![Your reading: the local profile and reading activity](docs/assets/screenshots/your-reading.webp) | ![Settings: storage, export and clearing your data](docs/assets/screenshots/settings.webp) |
+| Your reading |
+|---|
+| ![Your reading: the local profile and reading activity](docs/assets/screenshots/your-reading.webp) |
 
-The library in these images is made of public-domain works: ten classics in the editions of Project Gutenberg and
-*Little Nemo in Slumberland* (1905) by Winsor McCay, from Wikimedia Commons.
+The library in these images is made of public-domain works in the editions of Project Gutenberg, and *Starlight
+Harbor*, a comic drawn for this demonstration. The profile is fictional.
 
 ## Quick install
 

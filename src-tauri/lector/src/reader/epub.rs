@@ -57,6 +57,10 @@ struct Recurso {
     /// caracteres de `texto`. Es lo que permite trocear sin partir un párrafo
     ///.
     fronteras: Vec<usize>,
+    /// Dónde empieza el cuerpo, en caracteres de `texto`. Antes va el `<title>` del
+    /// archivo, que no se ve en la página y no se dice en voz alta. Sigue en `texto`
+    /// porque quitarlo movería todas las anotaciones y posiciones guardadas.
+    cuerpo: usize,
 }
 
 /// Un EPUB abierto.
@@ -165,9 +169,10 @@ impl EpubDocument {
                 continue;
             };
 
-            let (texto, fronteras) = texto_plano(&xhtml);
+            let (texto, fronteras, anclas) = texto_plano_con_anclas(&xhtml, &HashSet::new());
             lomo.push(Recurso {
                 titulo: None,
+                cuerpo: anclas.get(CUERPO).copied().unwrap_or(0),
                 texto,
                 fronteras,
                 href: interna,
@@ -620,8 +625,29 @@ impl DocumentProvider for EpubDocument {
         }
 
         // 2. La cita, en cualquier recurso: un capítulo puede haberse dividido o
-        //    renombrado entre ediciones y el texto sigue estando.
+        //    renombrado entre ediciones y el texto sigue estando. Antes en el
+        //    suyo, y la más cercana a donde se dijo: una frase corta se repite.
         if let Some(cita) = locator.text.as_ref().map(|t| t.highlight.as_str()) {
+            let dicho = locator.locations.fragments.iter().find_map(|f| {
+                f.strip_prefix("#char=")
+                    .and_then(|n| n.parse::<usize>().ok())
+            });
+            if let (Some(recurso), Some(dicho), false) = (recurso, dicho, cita.is_empty()) {
+                let cercana = recurso
+                    .texto
+                    .match_indices(cita)
+                    .map(|(byte, _)| recurso.texto[..byte].chars().count())
+                    .min_by_key(|offset| offset.abs_diff(dicho));
+                if let Some(offset) = cercana {
+                    return Ok(Resolution {
+                        position: NativePosition::Fragment {
+                            href: recurso.href.clone(),
+                            offset: u32::try_from(offset).unwrap_or(u32::MAX),
+                        },
+                        precision: Precision::Quote,
+                    });
+                }
+            }
             for candidato in &self.lomo {
                 if let Some(byte) = candidato.texto.find(cita) {
                     return Ok(Resolution {
@@ -709,7 +735,48 @@ impl DocumentProvider for EpubDocument {
         Ok(salida)
     }
 
-    fn locator_for_quote(&self, quote: &str, hint: Option<f64>) -> NbResult<Locator> {
+    fn narration_chunks(
+        &self,
+        max_chars: usize,
+    ) -> NbResult<Vec<super::provider::FragmentoNarrable>> {
+        let mut salida = Vec::new();
+        for recurso in &self.lomo {
+            let caracteres: Vec<char> = recurso.texto.chars().collect();
+            for tramo in super::segmentos::segmentar(&caracteres, &recurso.fronteras, max_chars) {
+                let (inicio, fin) = (tramo.start.max(recurso.cuerpo), tramo.end);
+                if inicio >= fin {
+                    continue;
+                }
+                let texto: String = caracteres[inicio..fin].iter().collect();
+                if texto.trim().is_empty() {
+                    continue;
+                }
+                salida.push(super::provider::FragmentoNarrable {
+                    locator: self.locator_at(&NativePosition::Fragment {
+                        href: recurso.href.clone(),
+                        offset: u32::try_from(inicio).unwrap_or(u32::MAX),
+                    })?,
+                    texto,
+                    bloques: recurso
+                        .fronteras
+                        .iter()
+                        .filter(|&&f| f > inicio && f < fin)
+                        .map(|f| f - inicio)
+                        .collect(),
+                    abre: inicio == recurso.cuerpo
+                        || recurso.fronteras.binary_search(&inicio).is_ok(),
+                });
+            }
+        }
+        Ok(salida)
+    }
+
+    fn locator_for_selection(
+        &self,
+        quote: &str,
+        hint: Option<f64>,
+        before: &str,
+    ) -> NbResult<Locator> {
         // El espacio en blanco del marcado no es contenido, y el texto de este
         // documento ya está normalizado. La cita llega del webview tal y como se
         // ve —con la indentación del XHTML dentro—, así que se normaliza igual
@@ -726,30 +793,37 @@ impl DocumentProvider for EpubDocument {
 
         // Se elige la aparición más cercana a donde el usuario estaba leyendo, no
         // la primera del libro: una frase repetida en dos capítulos anclaría
-        // siempre al primero, que casi nunca es el que se acaba de seleccionar.
-        let mut mejor: Option<(&Recurso, usize, usize, f64)> = None;
+        // siempre al primero, que casi nunca es el que se acaba de seleccionar. Y
+        // antes que la cercanía manda lo que la precede, si se sabe.
+        let antes = super::precedente::Precedente::de(before);
+        let mut mejor: Option<(&Recurso, usize, usize, usize, f64)> = None;
         let mut acumulado = 0_usize;
         for recurso in &self.lomo {
             let caracteres = recurso.texto.chars().count();
             // Todas las apariciones, no la primera: una palabra que se repite en
             // el capítulo se anclaba siempre a su primera vez, lejos de donde se
             // había seleccionado.
+            let (mut offset, mut contado) = (0_usize, 0_usize);
             for (byte, fin) in buscar_cita(&recurso.texto, cita) {
-                let offset = recurso.texto[..byte].chars().count();
+                offset += recurso.texto[contado..byte].chars().count();
+                contado = byte;
                 let progresion = if total == 0 {
                     0.0
                 } else {
                     (acumulado + offset) as f64 / total as f64
                 };
                 let distancia = (progresion - objetivo).abs();
-                if mejor.is_none_or(|(_, _, _, anterior)| distancia < anterior) {
-                    mejor = Some((recurso, byte, fin, distancia));
+                let coincide = antes.coincide(&recurso.texto[..byte]);
+                if mejor.is_none_or(|(_, _, _, igual, cerca)| {
+                    coincide > igual || (coincide == igual && distancia < cerca)
+                }) {
+                    mejor = Some((recurso, byte, fin, coincide, distancia));
                 }
             }
             acumulado += caracteres;
         }
 
-        let (recurso, byte, fin, _) = mejor.ok_or(NbError::DocumentNotFound)?;
+        let (recurso, byte, fin, ..) = mejor.ok_or(NbError::DocumentNotFound)?;
         let offset = recurso.texto[..byte].chars().count();
         let caracteres = recurso.texto.chars().count();
         let contexto = contexto_de(&recurso.texto, byte, &recurso.texto[byte..fin])?;
@@ -1214,6 +1288,7 @@ const FIN_DE_BLOQUE: char = '\0';
 /// espacio, y con él se perdía dónde acababa un párrafo. Ahora se marcan con
 /// [`FIN_DE_BLOQUE`], que se normaliza igual, y se anota su posición. Una prueba
 /// compara el texto con el de la versión anterior sobre libros reales.
+#[cfg(test)]
 fn texto_plano(xhtml: &str) -> (String, Vec<usize>) {
     let (texto, fronteras, _) = texto_plano_con_anclas(xhtml, &HashSet::new());
     (texto, fronteras)
@@ -1222,6 +1297,10 @@ fn texto_plano(xhtml: &str) -> (String, Vec<usize>) {
 /// Marca de dónde empieza un elemento con identificador, en el texto sin
 /// normalizar. Como [`FIN_DE_BLOQUE`], no puede aparecer en un XHTML.
 const ANCLA: char = '\u{1}';
+
+/// Con qué nombre se apunta dónde empieza el `<body>`. Ningún identificador puede
+/// llamarse así.
+const CUERPO: &str = "\u{1}cuerpo";
 
 /// El texto plano, y además **en qué carácter empieza** cada elemento cuyo
 /// identificador se pida.
@@ -1248,6 +1327,10 @@ fn texto_plano_con_anclas(
         let evento = lector.read_event_into(&mut buf);
         if let Ok(Event::Start(e) | Event::Empty(e)) = &evento {
             let sin_texto = matches!(e.name().as_ref(), b"script" | b"style");
+            if e.name().as_ref() == b"body" {
+                salida.push(ANCLA);
+                en_orden.push(CUERPO.to_owned());
+            }
             if !anclas.is_empty() && descartando == 0 && !sin_texto {
                 let id = e.attributes().flatten().find_map(|a| {
                     (a.key.as_ref() == b"id")
@@ -1297,7 +1380,14 @@ fn texto_plano_con_anclas(
         buf.clear();
     }
 
-    normalizar_con_anclas(&salida, &en_orden)
+    let (texto, fronteras, mut sitios) = normalizar_con_anclas(&salida, &en_orden);
+    // Un cuerpo sin texto, como el de una portada, empieza donde el texto acaba.
+    if en_orden.iter().any(|n| n == CUERPO) {
+        sitios
+            .entry(CUERPO.to_owned())
+            .or_insert_with(|| texto.chars().count());
+    }
+    (texto, fronteras, sitios)
 }
 
 /// Colapsa el espacio en blanco como `split_whitespace` seguido de unir con un
@@ -1309,7 +1399,7 @@ fn texto_plano_con_anclas(
 /// Caracteres que no se ven y que algunos libros ponen entre palabras: el
 /// "word joiner" y el BOM que impiden un corte de línea, los espacios de ancho
 /// cero y el guion blando.
-fn es_invisible(c: char) -> bool {
+pub(super) fn es_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{feff}' | '\u{2060}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{ad}'
@@ -1512,7 +1602,7 @@ mod pruebas_de_recursos {
 
 #[cfg(test)]
 mod pruebas_de_bloques {
-    use super::{normalizar, texto_plano, texto_plano_con_anclas, FIN_DE_BLOQUE};
+    use super::{normalizar, texto_plano, texto_plano_con_anclas, CUERPO, FIN_DE_BLOQUE};
     use quick_xml::events::Event;
     use quick_xml::Reader;
 
@@ -1629,6 +1719,22 @@ mod pruebas_de_bloques {
         // Lo que está dentro de un script no es texto, y lo que no está, no está.
         assert!(!anclas.contains_key("s"));
         assert!(!anclas.contains_key("no-existe"));
+    }
+
+    /// El `<title>` del archivo sigue en el texto, y se sabe dónde acaba.
+    #[test]
+    fn el_cuerpo_empieza_despues_del_titulo_del_archivo() {
+        let cuerpo = |xhtml: &str| {
+            let (texto, _, anclas) = texto_plano_con_anclas(xhtml, &Default::default());
+            assert_eq!(texto, texto_plano_anterior(xhtml));
+            let desde = anclas.get(CUERPO).copied().unwrap_or(0);
+            texto.chars().skip(desde).collect::<String>()
+        };
+        let con = |c: &str| format!("<html><head><title>El faro</title></head>{c}</html>");
+        assert_eq!(cuerpo(&con("<body><h1>Uno</h1></body>")), "Uno");
+        assert_eq!(cuerpo(&con("\n<body id=\"b\">\n Uno</body>")), "Uno");
+        assert_eq!(cuerpo(&con("<body><img src=\"p.png\"/></body>")), "");
+        assert_eq!(cuerpo("<p>sin cuerpo</p>"), "sin cuerpo");
     }
 
     /// Cada frontera es el comienzo de una palabra que sigue a un bloque cerrado,

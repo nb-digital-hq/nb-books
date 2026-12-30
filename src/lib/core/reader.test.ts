@@ -85,7 +85,8 @@ describe('controles del lector', () => {
       'anotaciones',
       // leer en voz alta depende de que haya texto que decir, no de que
       // el libro traiga su propia narración.
-      'lectura-en-voz-alta'
+      'lectura-en-voz-alta',
+      'nombres'
     ]);
   });
 

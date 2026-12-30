@@ -590,6 +590,65 @@ fn una_frase_repetida_ancla_a_la_aparicion_mas_cercana_a_donde_se_lee() {
     assert_eq!(al_final.href, "OEBPS/c3.xhtml");
 }
 
+/// **Regresión.** Un «con» resaltado a media página acababa dentro del primer
+/// «encontró», porque la pista dice por dónde se lee y no dónde se seleccionó.
+#[test]
+fn una_palabra_corta_se_ancla_donde_se_selecciono() {
+    let tmp = Temporal::nuevo("corta");
+    let ruta = epub(
+        &tmp,
+        "libro.epub",
+        &[(
+            "c1.xhtml",
+            "<p>Inés encontró la llave.</p><p>Aquella noche soñó con una escalera. Fue con ella.</p>",
+        )],
+    );
+    let doc = EpubDocument::open(&ruta).expect("epub abierto");
+    let texto = |antes: &str| {
+        let donde = doc
+            .locator_for_selection("con", Some(0.0), antes)
+            .expect("ancla");
+        doc.text_range(&donde, 8).expect("texto")
+    };
+    assert_eq!(texto("la llave.Aquella noche soñó "), "con una ");
+    assert_eq!(texto("una escalera. Fue "), "con ella");
+    assert_eq!(
+        texto(""),
+        "contró l",
+        "sin saber qué va antes, la más cercana"
+    );
+}
+
+/// Un desplazamiento que se queda corto por poco lo corrige la cita, y dentro del
+/// mismo archivo: así abre el libro un audiolibro, por la frase que suena.
+#[test]
+fn una_cita_repetida_se_resuelve_junto_a_donde_se_dijo() {
+    let tmp = Temporal::nuevo("cerca");
+    let ruta = epub(
+        &tmp,
+        "libro.epub",
+        &[
+            ("c1.xhtml", "<p>No contestó nadie.</p>"),
+            (
+                "c2.xhtml",
+                "<p>No contestó nadie. Y pasó mucho rato en la casa. No contestó nadie.</p>",
+            ),
+        ],
+    );
+    let doc = EpubDocument::open(&ruta).expect("epub abierto");
+    let mut donde = doc
+        .locator_for_quote("No contestó nadie", Some(1.0))
+        .expect("ancla");
+    let exacto = doc.resolve(&donde).expect("exacta");
+    let desplazamiento: usize = donde.locations.fragments[0]
+        .trim_start_matches("#char=")
+        .parse()
+        .expect("caracteres");
+    donde.locations.fragments = vec![format!("#char={}", desplazamiento - 3)];
+    let corregido = doc.resolve(&donde).expect("corregida");
+    assert_eq!(corregido.position, exacto.position);
+}
+
 /// Un EPUB no se pinta como imagen, así que no tiene tamaño de página.
 ///
 /// Lo dice en lugar de devolver un tamaño cualquiera: con un tamaño inventado la
@@ -1090,4 +1149,21 @@ fn un_epub_2_ensena_su_indice_con_jerarquia() {
         .collect();
     assert_eq!(hijos, ["Escena I", "Escena II"]);
     assert_eq!(indice[0].children[1].locator.href, "OEBPS/c2.xhtml");
+}
+
+/// El `<title>` del archivo no se ve en la página: se queda en el texto, que es el
+/// sistema de coordenadas, pero no se dice en voz alta.
+#[test]
+fn la_narracion_no_dice_el_titulo_oculto_del_archivo() {
+    let ruta =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimo-valido.epub");
+    let doc = EpubDocument::open(&ruta).expect("abierto");
+    let texto = &doc.text_chunks(1920).expect("texto")[0].1;
+    let narrado = &doc.narration_chunks(1920).expect("narración")[0];
+
+    assert!(texto.ends_with(&narrado.texto));
+    assert!(narrado.texto.len() < texto.len(), "{}", narrado.texto);
+    assert!(narrado.abre);
+    let sitio = doc.resolve(&narrado.locator).expect("resuelve");
+    assert_eq!(sitio.precision, Precision::Exact);
 }

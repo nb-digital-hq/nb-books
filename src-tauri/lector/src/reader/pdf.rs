@@ -27,7 +27,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use pdfium_render::prelude::{PdfDocumentMetadataTagType, PdfRenderConfig, Pdfium};
 
-use super::locator::{contexto_de, Locations, Locator, TextContext};
+use super::locator::{avance_de_pagina, contexto_de, Locations, Locator, TextContext};
 use super::provider::{
     DocumentProvider, NativePosition, Navigation, NavigationEntry, PageSize, Precision,
     ProviderFactory, ReaderCapabilities, Rendered, Resolution, TextLayer, TextLayerStatus,
@@ -52,6 +52,9 @@ const NOMBRE_DEL_PRODUCTO: &str = "NB Books";
 /// Readium usa `/` para ese caso y aquí se hace igual, para que un locator
 /// exportado signifique lo mismo fuera.
 const RECURSO: &str = "/";
+
+/// En cuántas páginas se busca de dónde salió una selección repetida.
+const PAGINAS_A_LA_VISTA: usize = 3;
 
 /// Anchura a la que se rasteriza una página.
 ///
@@ -346,6 +349,91 @@ pub struct PdfDocument {
     cache: PathBuf,
 }
 
+/// Una caja en puntos, con el origen arriba a la izquierda.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Caja {
+    izquierda: f64,
+    arriba: f64,
+    derecha: f64,
+    abajo: f64,
+}
+
+impl Caja {
+    fn alto(&self) -> f64 {
+        self.abajo - self.arriba
+    }
+
+    fn unir(&mut self, otra: &Self) {
+        self.izquierda = self.izquierda.min(otra.izquierda);
+        self.arriba = self.arriba.min(otra.arriba);
+        self.derecha = self.derecha.max(otra.derecha);
+        self.abajo = self.abajo.max(otra.abajo);
+    }
+
+    /// Si una letra va en el mismo tramo: a la misma altura, de tamaño parecido y sin un
+    /// hueco de columna en medio.
+    fn sigue_con(&self, letra: &Self) -> bool {
+        let (a, b) = (self.alto(), letra.alto());
+        let centro = |c: &Self| f64::midpoint(c.arriba, c.abajo);
+        let hueco = (letra.izquierda - self.derecha).max(self.izquierda - letra.derecha);
+        a.max(b) <= a.min(b) * 1.4
+            && (centro(self) - centro(letra)).abs() < a.min(b) * 0.5
+            && hueco < a.max(b) * 1.5
+    }
+}
+
+/// Los renglones de una página, juntando sus letras.
+///
+/// No se usan los segmentos de `PDFium`: parten el renglón donde el original ajusta la
+/// distancia entre dos letras y, al pedir el texto de cada trozo, devuelven también las
+/// letras vecinas que lo tocan. «Vista» salía como «Vi» y «Vista», y así se seleccionaba y
+/// se leía en voz alta.
+fn renglones(letras: impl Iterator<Item = (u32, Option<Caja>)>) -> Vec<(String, Caja)> {
+    let mut salida: Vec<(String, Caja)> = Vec::new();
+    let mut abierto = false;
+    let mut espacio = false;
+    let mut alta: Option<u16> = None;
+    for (codigo, caja) in letras {
+        // Fuera del plano básico, una letra puede llegar en dos mitades.
+        let letra = match (u16::try_from(codigo), alta.take()) {
+            (Ok(mitad), _) if (0xD800..0xDC00).contains(&mitad) => {
+                alta = Some(mitad);
+                continue;
+            }
+            (Ok(mitad), Some(primera)) => char::decode_utf16([primera, mitad])
+                .next()
+                .and_then(Result::ok),
+            // Así marca `PDFium` el guion que parte una palabra a final de renglón.
+            (Ok(2), None) => Some('-'),
+            _ => char::from_u32(codigo),
+        };
+        let Some(letra) = letra else { continue };
+        if letra == '\n' || letra == '\r' {
+            abierto = false;
+            continue;
+        }
+        if letra.is_whitespace() {
+            espacio = true;
+            continue;
+        }
+        let Some(caja) = caja.filter(|c| c.alto() > 0.0 && !letra.is_control()) else {
+            continue;
+        };
+        match salida.last_mut() {
+            Some((texto, suya)) if abierto && suya.sigue_con(&caja) => {
+                if espacio {
+                    texto.push(' ');
+                }
+                texto.push(letra);
+                suya.unir(&caja);
+            }
+            _ => salida.push((letra.to_string(), caja)),
+        }
+        (abierto, espacio) = (true, false);
+    }
+    salida
+}
+
 impl PdfDocument {
     /// Abre un PDF.
     ///
@@ -408,13 +496,14 @@ impl PdfDocument {
         })
     }
 
-    /// Título y autor que declara el diccionario de información del PDF.
+    /// Título y autores que declara el diccionario de información del PDF.
     ///
-    /// Muchos escaneos lo traen vacío o con el nombre del programa que los hizo;
-    /// por eso lo que sale de aquí entra como propuesta del archivo, que pierde
-    /// frente a lo que el usuario corrija.
+    /// Muchos escaneos lo traen vacío o con el nombre del archivo o del programa que
+    /// los hizo, y eso no es un título; lo demás entra como propuesta del archivo, que
+    /// pierde frente a lo que el usuario corrija.
     #[must_use]
-    pub fn declared_metadata(&self) -> (Option<String>, Option<String>) {
+    pub fn declared_metadata(&self) -> crate::epub::EpubMetadata {
+        const DE_UN_ARCHIVO: [&str; 6] = [".pdf", ".doc", ".docx", ".tex", ".dvi", ".indd"];
         let _turno = turno();
         let datos = self.documento.get().metadata();
         let leer = |etiqueta| {
@@ -423,10 +512,27 @@ impl PdfDocument {
                 .map(|t| t.value().trim().to_owned())
                 .filter(|v| !v.is_empty())
         };
-        (
-            leer(PdfDocumentMetadataTagType::Title),
-            leer(PdfDocumentMetadataTagType::Author),
-        )
+        let title = leer(PdfDocumentMetadataTagType::Title).filter(|t| {
+            let t = t.to_lowercase();
+            !DE_UN_ARCHIVO.iter().any(|ext| t.ends_with(ext))
+                && !t.starts_with("microsoft word")
+                && !t.starts_with("untitled")
+        });
+        let creators = leer(PdfDocumentMetadataTagType::Author)
+            .iter()
+            .flat_map(|a| a.split([';', '&']))
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| crate::epub::Creador {
+                name: n.to_owned(),
+                role: crate::epub::Papel::Autor,
+            })
+            .collect();
+        crate::epub::EpubMetadata {
+            title,
+            creators,
+            ..Default::default()
+        }
     }
 
     /// Número de páginas.
@@ -560,25 +666,35 @@ impl PdfDocument {
         }
 
         let texto = pagina.text().map_err(|_| NbError::DocumentCorrupted)?;
-        let mut spans = Vec::new();
-
-        for segmento in texto.segments().iter() {
-            let contenido = segmento.text();
-            if contenido.trim().is_empty() {
-                continue;
-            }
-            let caja = segmento.bounds();
-
-            spans.push(TextSpan {
-                text: contenido,
-                x: f64::from(caja.left().value) / ancho,
-                // PDF cuenta desde abajo y el marcado desde arriba. Se convierte
-                // aquí una vez, no en cada consumidor.
-                y: 1.0 - f64::from(caja.top().value) / alto,
-                width: f64::from(caja.width().value) / ancho,
-                height: f64::from(caja.height().value) / alto,
+        // PDF cuenta desde abajo y el marcado desde arriba. Se convierte aquí una vez,
+        // no en cada consumidor.
+        let spans = renglones(texto.chars().iter().map(|letra| {
+            let caja = letra.loose_bounds().ok().map(|c| Caja {
+                izquierda: f64::from(c.left().value),
+                arriba: alto - f64::from(c.top().value),
+                derecha: f64::from(c.right().value),
+                abajo: alto - f64::from(c.bottom().value),
             });
-        }
+            (letra.unicode_value(), caja)
+        }))
+        .into_iter()
+        .filter_map(|(text, c)| {
+            let (x, y) = (
+                (c.izquierda / ancho).clamp(0.0, 1.0),
+                (c.arriba / alto).clamp(0.0, 1.0),
+            );
+            let width = (c.derecha / ancho).clamp(0.0, 1.0) - x;
+            let height = (c.abajo / alto).clamp(0.0, 1.0) - y;
+            // Lo que cae fuera de la página no se ve ni se puede seleccionar.
+            (width > 0.0 && height > 0.0).then_some(TextSpan {
+                text,
+                x,
+                y,
+                width,
+                height,
+            })
+        })
+        .collect();
 
         Ok(TextLayer {
             page: u32::from(page),
@@ -702,7 +818,7 @@ impl DocumentProvider for PdfDocument {
                     Locations {
                         fragments: vec![format!("page={pagina}")],
                         progression: Some(0.0),
-                        total_progression: Some(f64::from(pagina - 1) / f64::from(self.paginas)),
+                        total_progression: Some(avance_de_pagina(pagina, self.paginas)),
                         position: Some(u32::from(pagina)),
                     },
                     None,
@@ -746,7 +862,7 @@ impl DocumentProvider for PdfDocument {
             Locations {
                 fragments: vec![format!("page={pagina}")],
                 progression: Some(0.0),
-                total_progression: Some(f64::from(pagina - 1) / f64::from(self.paginas)),
+                total_progression: Some(avance_de_pagina(pagina, self.paginas)),
                 position: Some(u32::from(pagina)),
             },
             contexto,
@@ -765,7 +881,7 @@ impl DocumentProvider for PdfDocument {
         {
             let corrobora = locator.text.as_ref().is_none_or(|contexto| {
                 self.page_text(pagina)
-                    .is_ok_and(|t| t.starts_with(&contexto.highlight))
+                    .is_ok_and(|t| t.contains(&contexto.highlight))
             });
             if corrobora {
                 return Ok(Resolution {
@@ -886,7 +1002,12 @@ impl DocumentProvider for PdfDocument {
         self.page_text_layer(u16::try_from(*pagina).map_err(|_| NbError::PathNotAllowed)?)
     }
 
-    fn locator_for_quote(&self, quote: &str, hint: Option<f64>) -> NbResult<Locator> {
+    fn locator_for_selection(
+        &self,
+        quote: &str,
+        hint: Option<f64>,
+        before: &str,
+    ) -> NbResult<Locator> {
         // El espacio en blanco del marcado no es contenido, y el texto de este
         // documento ya está normalizado. La cita llega del webview tal y como se
         // ve —con la indentación del XHTML dentro—, así que se normaliza igual
@@ -917,18 +1038,28 @@ impl DocumentProvider for PdfDocument {
             da.total_cmp(&db).then_with(|| a.cmp(&b))
         });
 
-        let mut encontrada: Option<(u16, usize)> = None;
-        for pagina in candidatas {
+        // Dentro de la página manda lo que precede a la cita. Si en ella no precede
+        // nada igual, se mira también en las de al lado: con dos páginas a la vista
+        // se selecciona en cualquiera.
+        let antes = super::precedente::Precedente::de(before);
+        let mut encontrada: Option<(u16, usize, usize)> = None;
+        for (vista, pagina) in candidatas.into_iter().enumerate() {
+            let segura = encontrada.is_some_and(|(_, _, igual)| antes.basta(igual));
+            if segura || (encontrada.is_some() && vista >= PAGINAS_A_LA_VISTA) {
+                break;
+            }
             let Ok(texto) = self.page_text(pagina) else {
                 continue;
             };
-            if let Some(byte) = texto.find(cita) {
-                encontrada = Some((pagina, byte));
-                break;
+            for (byte, _) in texto.match_indices(cita) {
+                let coincide = antes.coincide(&texto[..byte]);
+                if encontrada.is_none_or(|(_, _, igual)| coincide > igual) {
+                    encontrada = Some((pagina, byte, coincide));
+                }
             }
         }
 
-        let (pagina, byte) = encontrada.ok_or(NbError::DocumentNotFound)?;
+        let (pagina, byte, _) = encontrada.ok_or(NbError::DocumentNotFound)?;
         let texto = self.page_text(pagina)?;
         let contexto = contexto_de(texto, byte, cita)?;
 
@@ -938,7 +1069,7 @@ impl DocumentProvider for PdfDocument {
             Locations {
                 fragments: vec![format!("page={pagina}")],
                 progression: Some(0.0),
-                total_progression: Some(f64::from(pagina - 1) / paginas),
+                total_progression: Some(avance_de_pagina(pagina, self.paginas)),
                 position: Some(u32::from(pagina)),
             },
             Some(contexto),
@@ -1166,5 +1297,62 @@ mod pruebas_de_empaquetado {
             "productName y NOMBRE_DEL_PRODUCTO discrepan: en un paquete de Linux \
              el motor de PDF no se encontraría"
         );
+    }
+}
+
+#[cfg(test)]
+mod pruebas_de_renglones {
+    use super::{renglones, Caja};
+
+    /// Las letras de un renglón, de 6 puntos de ancho y 12 de alto.
+    fn letras(texto: &str, x: f64, y: f64) -> Vec<(u32, Option<Caja>)> {
+        texto
+            .chars()
+            .zip(0_u32..)
+            .map(|(c, i)| {
+                let izquierda = x + f64::from(i) * 6.0;
+                let caja = Caja {
+                    izquierda,
+                    arriba: y,
+                    derecha: izquierda + 6.0,
+                    abajo: y + 12.0,
+                };
+                (u32::from(c), (!c.is_control()).then_some(caja))
+            })
+            .collect()
+    }
+
+    fn textos(letras: Vec<(u32, Option<Caja>)>) -> Vec<String> {
+        renglones(letras.into_iter())
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect()
+    }
+
+    #[test]
+    fn un_renglon_es_un_tramo_con_la_caja_de_todas_sus_letras() {
+        let r = renglones(letras("Vista del puerto\r\n", 60.0, 100.0).into_iter());
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].0, "Vista del puerto");
+        assert!((r[0].1.izquierda - 60.0).abs() < 1e-9);
+        assert!((r[0].1.derecha - 156.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dos_columnas_o_dos_alturas_no_se_juntan_aunque_falte_el_salto() {
+        for (x, y) in [(300.0, 100.0), (60.0, 118.0)] {
+            let mut dos = letras("uno ", 60.0, 100.0);
+            dos.extend(letras("dos", x, y));
+            assert_eq!(textos(dos), ["uno", "dos"]);
+        }
+    }
+
+    #[test]
+    fn el_guion_de_corte_y_las_letras_en_dos_mitades_llegan_enteros() {
+        let caja = letras("a", 60.0, 100.0)[0].1;
+        let mut l = letras("su", 48.0, 100.0);
+        l.push((2, caja));
+        assert_eq!(textos(l), ["su-"]);
+        assert_eq!(textos(vec![(0xD835, caja), (0xDC00, caja)]), ["\u{1D400}"]);
     }
 }

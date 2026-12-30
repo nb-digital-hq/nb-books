@@ -52,10 +52,12 @@ biblioteca que describe**.
 
 * **Presupuesto:** 20 % de lo que ocupan los documentos, ampliable a 30 o 40 % en Ajustes
   (`settings::PRESUPUESTOS_ADMITIDOS`). Ninguna opción se acerca al 100 %, que es el innegociable.
+* **Piso:** 2 GiB (`diagnostics::PISO_DERIVADO`), por pequeña que sea la biblioteca. El porcentaje de unas pocas
+  novelas en EPUB no da ni para la base vacía: sin piso, el índice no empezaba y la búsqueda no encontraba nada.
 * **Qué cuenta:** la base con su índice, las portadas, las cachés de página y el audio preparado. Los pesos de
   modelos no cuentan: pesan lo mismo con un libro que con ciento cincuenta mil.
 * **Cómo se mide:** los documentos se cuentan por el catálogo, sin recorrer las carpetas del usuario. El resultado
-  viaja en el diagnóstico (`DerivedStorage`) como cuatro números y ninguna ruta.
+  viaja en el diagnóstico (`DerivedStorage`) como cinco números y ninguna ruta.
 * **Cómo frena:** el indexador mide lo derivado cada veinte documentos mientras hay margen y en cada vuelta cuando
   no lo hay, y se detiene al alcanzar el presupuesto publicando `STORAGE_BUDGET_REACHED`. Parado por el tope,
   espera a que cambie algo (el tope, el espacio libre, un libro abierto) en lugar de sondear.

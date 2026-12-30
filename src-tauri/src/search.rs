@@ -1314,10 +1314,7 @@ fn paso_del_presupuesto(
     let medida = crate::diagnostics::medir_almacenamiento(&conn, paths)?;
     *ultima.lock().unwrap_or_else(|p| p.into_inner()) = Some(medida);
 
-    // Sin documentos no hay presupuesto que gastar: el porcentaje se mide contra
-    // lo que ocupan, y contra cero no significa nada.
-    let excedido =
-        medida.documents_bytes > 0 && medida.percent_of_documents >= medida.budget_percent;
+    let excedido = !medida.caben(0);
 
     /*
      * **Saltarse la medición solo se permite cuando hay margen.**
@@ -2577,8 +2574,7 @@ mod tests {
         let db = crate::db::Database::open(&paths.database()).expect("base");
         {
             let conn = db.connection().expect("conexión");
-            // Un documento minúsculo: cualquier base pesa más que un byte, así
-            // que lo derivado queda por encima del presupuesto sin fabricar nada.
+            // Un documento minúsculo: el tope es el piso de lo derivado.
             conn.execute_batch(
                 "INSERT INTO works (id, canonical_title) VALUES ('w', 'Obra');
                  INSERT INTO editions (id, work_id, title) VALUES ('e', 'w', 'Edición');
@@ -2590,6 +2586,12 @@ mod tests {
             )
             .expect("catálogo mínimo");
         }
+
+        // Un archivo hueco: dice ocupar el piso entero y no gasta disco.
+        std::fs::create_dir_all(&paths.cache).expect("caché");
+        std::fs::File::create(paths.cache.join("relleno"))
+            .and_then(|f| f.set_len(crate::diagnostics::PISO_DERIVADO))
+            .expect("relleno");
 
         let mut contador = 0;
         for vuelta in 0..3 {

@@ -79,6 +79,18 @@
           {#if aviso.detalle}
             <span class="nb-aviso-detalle nb-selectable">{aviso.detalle}</span>
           {/if}
+          {#if aviso.accion}
+            <button
+              class="nb-aviso-accion"
+              type="button"
+              onclick={() => {
+                aviso.accion?.hacer();
+                notificaciones.cerrar(aviso.id);
+              }}
+            >
+              {aviso.accion.texto}
+            </button>
+          {/if}
         </span>
         <button
           class="nb-aviso-cerrar"
@@ -156,6 +168,11 @@
     gap: var(--nb-space-2);
     max-width: min(26rem, calc(100vw - 32px));
     pointer-events: none;
+  }
+
+  /* Con la barra de lectura o de audio puesta, por encima: tapaba sus botones. */
+  :global(body:has(.nb-barra-lectura, .nb-barra-audio)) .nb-avisos {
+    bottom: calc(var(--nb-barra-lectura-alto) + 16px);
   }
 
   .nb-pila {
@@ -237,6 +254,27 @@
     font-family: monospace;
     font-size: var(--nb-text-xs);
     overflow-wrap: anywhere;
+  }
+
+  .nb-aviso-accion {
+    align-self: flex-start;
+    margin-top: var(--nb-space-1);
+    padding: var(--nb-space-1) var(--nb-space-3);
+    border: 1px solid var(--m3c-outline);
+    border-radius: var(--nb-radius-xs);
+    background: transparent;
+    color: var(--m3c-primary);
+    font: inherit;
+    font-size: var(--nb-text-sm);
+    cursor: pointer;
+  }
+
+  .nb-aviso-accion:hover {
+    background: var(--m3c-surface-container-highest);
+  }
+
+  .nb-aviso-accion:active {
+    background: var(--nb-accent-soft);
   }
 
   .nb-aviso-cerrar {

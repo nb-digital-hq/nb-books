@@ -50,7 +50,7 @@ la decisión real se toma.
 | `files` | El archivo en disco | **Raíz y ruta relativa**, hash de contenido (`sha256:` y 64 hexadecimales), modo administrado o referenciado, estado de disponibilidad. La ruta relativa no puede salirse de su raíz, y desde V28 eso se comprueba **por componentes**: hasta entonces se rechazaba `..` en cualquier posición, lo que dejaba fuera 667 de los 152.080 archivos del corpus real -elipsis en los títulos- sin detener una sola travesía |
 | `contributors` | Personas y entidades | Separado para permitir varios autores con rol. **Una fila por autor** desde V38: la clave `name_key`, sin mayúsculas ni tildes, es única entre los que no tienen ORCID |
 | `edition_contributors` | Relación con rol | Autor, editor, traductor, ilustrador |
-| `subjects` / `edition_subjects` | Materias y clasificación | |
+| `subjects` / `edition_subjects` | Materias y clasificación | Una por etiqueta: las que el libro trae juntas («Novela, Fantástico») se separan al importar (`Subject::separar`; las anteriores, V52) |
 | `annotations` | Anotación inmutable | Selectores serializados, no una posición numérica. Editar es dar de baja y crear otra, encadenadas por `supersedes`; dos disparadores rechazan cualquier `UPDATE` de las columnas que definen la anotación, y también revivir una baja escribiendo nulo |
 | `metadata_provenance` | Origen de cada campo de metadato | Archivo, proveedor en línea, LMS o edición manual |
 | `metadata_suggestions` | Cambio automático que no se aplicó porque el usuario ya había decidido ese campo | Una sola propuesta viva por campo y origen. **Lo rechazado no se vuelve a ofrecer ni se escribe**: se compara el valor, no solo el campo, para que rechazar un título no condene el campo para siempre |
@@ -75,6 +75,10 @@ la decisión real se toma.
 | `chunk_vectors` / `vector_excluded_editions` / `vector_excluded_collections` | Vectores de los fragmentos y lo que el usuario no quiere vectorizar | Ver [ADR-007](../../adr/007-vector-store.md) |
 | `ai_sends` / `ai_reports` | Lo enviado a un proveedor de IA externo, y lo que el usuario marca como incorrecto | Locales, exportables y borrables; el reporte no guarda el texto del documento |
 | `audio_sections` / `audio_marks` | Audio preparado y sus marcas por Locator | Cuenta contra el presupuesto de lo derivado, con un mínimo propio de 2 GiB y sin bajar nunca de 1 GiB libre en el disco |
+| `audio_lines` | Las frases de cada audio preparado, con su tiempo medido y si abren párrafo | Derivado: se va en cascada con su `audio_sections` y se rehace al preparar. V49 |
+| `audio_chapters` | Los capítulos del índice, situados en cada audio preparado | Derivado, como `audio_lines`. V49 |
+| `audio_listening` | Por dónde se va escuchando cada audiolibro | Dato del usuario, con `Locator`: sobrevive a volver a preparar con otra voz. V49 |
+| `ajustes_de_nombres` | Qué nombres de un libro son el mismo y cuáles ha quitado la persona | Solo la corrección: los nombres se calculan al abrir y no se guardan. V50 |
 | `note_boards` / `note_board_columns` / `note_board_cards` | Tableros de notas por columnas con nombre | Cada tablero tiene su equivalente en lista |
 | `extension_withdrawals` | Tabla histórica de avisos, sin consumidor activo | Sobreviven al reinicio |
 | `app_metadata` | Datos de la propia aplicación | Versión que creó la base |

@@ -31,6 +31,19 @@ pub struct EstadoCopia {
     pub carpeta: Option<String>,
     /// Fecha ISO 8601 UTC de la última copia automática registrada.
     pub ultima: Option<String>,
+    /// Si las próximas copias salen cifradas como `.nbbackup` con la Llave Soberana.
+    pub cifrada: bool,
+}
+
+fn cifrada() -> bool {
+    #[cfg(feature = "suite-copias")]
+    {
+        crate::suite::copias::hay_llave()
+    }
+    #[cfg(not(feature = "suite-copias"))]
+    {
+        false
+    }
 }
 
 /// Lee la frecuencia efectiva desde una conexión ya abierta.
@@ -84,6 +97,7 @@ pub fn estado(db: &Database, paths: &AppPaths) -> NbResult<EstadoCopia> {
         cada_dias,
         carpeta,
         ultima,
+        cifrada: cifrada(),
     })
 }
 
@@ -170,9 +184,31 @@ pub fn automatica_si_toca(db: &Database, paths: &AppPaths) -> NbResult<bool> {
     drop(lectura);
     drop(conn);
 
-    let archivo = destino_carpeta.join(format!("{PREFIJO_COPIA}{marca_archivo}{EXTENSION_COPIA}"));
-    crate::portability::write_json(&exportacion, &archivo)?;
-    podar_antiguas(&destino_carpeta);
+    // Con la Llave Soberana cargada, la copia sale cifrada como `.nbbackup` (módulo `copias`
+    // de NB Hub). La exportación en claro solo existe un instante en la caché propia.
+    #[cfg(feature = "suite-copias")]
+    let cifrada = if crate::suite::copias::hay_llave() {
+        let _ = std::fs::create_dir_all(&paths.cache);
+        let plano = paths
+            .cache
+            .join(format!(".{PREFIJO_COPIA}{marca_archivo}.cifrando"));
+        let resultado = crate::portability::write_json(&exportacion, &plano).and_then(|()| {
+            crate::suite::copias::cifrar(&plano, &destino_carpeta, cada_dias, crate::suite::ahora())
+        });
+        let _ = std::fs::remove_file(&plano);
+        resultado?.is_some()
+    } else {
+        false
+    };
+    #[cfg(not(feature = "suite-copias"))]
+    let cifrada = false;
+
+    if !cifrada {
+        let archivo =
+            destino_carpeta.join(format!("{PREFIJO_COPIA}{marca_archivo}{EXTENSION_COPIA}"));
+        crate::portability::write_json(&exportacion, &archivo)?;
+        podar_antiguas(&destino_carpeta);
+    }
 
     let conn = db.connection()?;
     settings::set(
@@ -182,6 +218,7 @@ pub fn automatica_si_toca(db: &Database, paths: &AppPaths) -> NbResult<bool> {
     )?;
     tracing::info!(
         documentos = exportacion.files.len(),
+        cifrada,
         "copia automática de biblioteca creada"
     );
     Ok(true)

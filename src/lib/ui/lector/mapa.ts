@@ -26,6 +26,7 @@
  */
 
 import type { AnnotationKind, Locator, NavigationEntry, OutlineEntry } from '$lib/bindings';
+import { indiceDeEntrada } from './posicion';
 
 /** Cuántos grupos como mucho, de marcas y de capítulos. */
 export const CUBOS = 100;
@@ -93,6 +94,7 @@ function tramosDe(
 ): Tramo[] {
   const lista = capitulos(entradas);
   const tramos: Tramo[] = [];
+  const aqui = actual === null ? -1 : indiceDeEntrada(entradas, actual);
   const paso = Math.max(1, Math.ceil(lista.length / cubos));
   for (let i = 0; i < lista.length; i += paso) {
     const primero = lista[i];
@@ -105,7 +107,7 @@ function tramosDe(
       titulo: primero.entrada.title,
       cuantos: reunidos.length,
       locator: primero.entrada.locator,
-      actual: actual !== null && reunidos.some((c) => c.entrada.locator.href === actual.href)
+      actual: aqui >= i && aqui < i + paso
     });
   }
   return tramos;

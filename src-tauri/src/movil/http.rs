@@ -27,6 +27,7 @@ use super::manifiesto::{self, SELECCIONADAS};
 use super::repositorio::{self, Dispositivo, Seleccion};
 use super::{cambios, control, Contexto, NOMBRE};
 use crate::error::{NbError, NbResult};
+use crate::voice::escucha;
 
 /// Cada cuánto se apunta, como mucho, que un teléfono está ahí. Cada tramo de una
 /// descarga es una petición, y escribir en la base en cada una sería absurdo.
@@ -49,6 +50,9 @@ pub fn rutas(ctx: Arc<Contexto>) -> Router {
         .route("/api/v1/catalogo", get(catalogo))
         .route("/api/v1/archivo/{huella}", get(archivo))
         .route("/api/v1/portada/{edicion}", get(portada))
+        .route("/api/v1/audiolibros", get(audiolibros))
+        .route("/api/v1/audiolibros/{seccion}", get(audiolibro))
+        .route("/api/v1/audio/{seccion}", get(audio))
         .route("/api/v1/cambios", post(subir_cambios))
         .route("/api/v1/buscar", get(buscar))
         .route("/api/v1/control", get(control::abrir))
@@ -521,6 +525,149 @@ async fn buscar(
     .await;
     match resultado {
         Ok(r) => json(StatusCode::OK, &json!({ "resultados": r })),
+        Err(e) => respuesta_de(e),
+    }
+}
+
+/// Los audiolibros preparados de lo que el teléfono eligió, con su peso y por
+/// dónde se va. Cota: `MAXIMO_POR_PAGINA` de la estantería.
+async fn audiolibros(
+    State(ctx): State<Arc<Contexto>>,
+    Extension(d): Extension<Dispositivo>,
+) -> Response {
+    let (db, carpeta) = (ctx.db.clone(), ctx.rutas.audio());
+    let resultado = bloqueo(move || {
+        let conn = db.connection()?;
+        let todos = escucha::estanteria(&conn, &carpeta, escucha::MAXIMO_POR_PAGINA, 0)?;
+        let mut permitido = conn
+            .prepare_cached(&format!(
+                "SELECT bytes FROM audio_sections
+                  WHERE id = ?2 AND edition_id IN ({SELECCIONADAS})"
+            ))
+            .map_err(|_| NbError::StorageFailure)?;
+        let mut salida = Vec::new();
+        for a in todos {
+            let bytes: Option<i64> = permitido
+                .query_row([&d.id, &a.section_id], |f| f.get(0))
+                .optional()
+                .map_err(|_| NbError::StorageFailure)?;
+            if let Some(bytes) = bytes {
+                salida.push(json!({
+                    "id": a.section_id, "edicion": a.edition_id, "titulo": a.title,
+                    "entero": a.whole, "voz": a.voice, "parcial": a.status == "partial",
+                    "duracion_ms": a.duration_ms, "bytes": bytes,
+                    "posicion_ms": a.position_ms, "terminado": a.finished,
+                    "escuchado_en": a.listened_at,
+                }));
+            }
+        }
+        Ok(salida)
+    })
+    .await;
+    match resultado {
+        Ok(lista) => json(StatusCode::OK, &json!({ "audiolibros": lista })),
+        Err(e) => respuesta_de(e),
+    }
+}
+
+/// Un audiolibro del teléfono, si es de algo que eligió.
+async fn audiolibro_de(
+    ctx: &Arc<Contexto>,
+    dispositivo: &str,
+    seccion: &str,
+) -> NbResult<(escucha::Audiolibro, Vec<escucha::LineaDeAudio>)> {
+    let (db, carpeta) = (ctx.db.clone(), ctx.rutas.audio());
+    let (dispositivo, seccion) = (dispositivo.to_owned(), seccion.to_owned());
+    bloqueo(move || {
+        let conn = db.connection()?;
+        let permitido: bool = conn
+            .query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM audio_sections
+                      WHERE id = ?2 AND edition_id IN ({SELECCIONADAS}))"
+                ),
+                [&dispositivo, &seccion],
+                |f| f.get(0),
+            )
+            .map_err(|_| NbError::StorageFailure)?;
+        if !permitido {
+            return Err(NbError::DocumentNotFound);
+        }
+        let libro = escucha::abrir(&conn, &carpeta, &seccion)?.ok_or(NbError::DocumentNotFound)?;
+        let mut frases = Vec::new();
+        while frases.len() < libro.lines as usize {
+            let desde = u32::try_from(frases.len()).unwrap_or(u32::MAX);
+            let mas = escucha::lineas(&conn, &seccion, desde, escucha::MAXIMO_POR_PAGINA)?;
+            if mas.is_empty() {
+                break;
+            }
+            frases.extend(mas);
+        }
+        Ok((libro, frases))
+    })
+    .await
+}
+
+/// Lo que hace falta para escuchar sin el PC: capítulos, marcas y frases. Cada
+/// frase es `[desde, hasta, texto, abre_parrafo, carácter]`: un libro tiene miles.
+async fn audiolibro(
+    State(ctx): State<Arc<Contexto>>,
+    Extension(d): Extension<Dispositivo>,
+    Path(seccion): Path<String>,
+) -> Response {
+    match audiolibro_de(&ctx, &d.id, &seccion).await {
+        Ok((a, frases)) => json(
+            StatusCode::OK,
+            &json!({
+                "id": a.section_id, "edicion": a.edition_id, "titulo": a.title,
+                "duracion_ms": a.duration_ms,
+                "capitulos": a.chapters.iter()
+                    .map(|c| json!({ "titulo": c.title, "desde_ms": c.start_ms, "hasta_ms": c.end_ms }))
+                    .collect::<Vec<_>>(),
+                "marcas": a.marks.iter()
+                    .map(|m| json!({ "desde_ms": m.start_ms, "locator": m.locator }))
+                    .collect::<Vec<_>>(),
+                "frases": frases.iter()
+                    .map(|l| json!([l.start_ms, l.end_ms, l.text, l.paragraph, l.offset]))
+                    .collect::<Vec<_>>(),
+            }),
+        ),
+        Err(e) => respuesta_de(e),
+    }
+}
+
+/// El audio, con `Range` para reanudar la descarga y para escuchar sin bajarlo.
+async fn audio(
+    State(ctx): State<Arc<Contexto>>,
+    Extension(d): Extension<Dispositivo>,
+    Path(seccion): Path<String>,
+    cabeceras: HeaderMap,
+) -> Response {
+    let (db, carpeta) = (ctx.db.clone(), ctx.rutas.audio());
+    let ruta = bloqueo(move || {
+        let conn = db.connection()?;
+        let nombre: Option<String> = conn
+            .query_row(
+                &format!(
+                    "SELECT file_name FROM audio_sections
+                      WHERE id = ?2 AND edition_id IN ({SELECCIONADAS})"
+                ),
+                [&d.id, &seccion],
+                |f| f.get(0),
+            )
+            .optional()
+            .map_err(|_| NbError::StorageFailure)?;
+        // El nombre lo puso la aplicación al preparar, y aun así se sirve solo el
+        // último tramo: nada de la red saca de la carpeta de audio.
+        let nombre = nombre.ok_or(NbError::DocumentNotFound)?;
+        let suelto = std::path::Path::new(&nombre)
+            .file_name()
+            .ok_or(NbError::PathNotAllowed)?;
+        Ok(carpeta.join(suelto))
+    })
+    .await;
+    match ruta {
+        Ok(ruta) => servir(&ruta, "audio/ogg", None, &cabeceras).await,
         Err(e) => respuesta_de(e),
     }
 }

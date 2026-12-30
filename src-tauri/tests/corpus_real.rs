@@ -1196,12 +1196,13 @@ fn trocear_por_parrafo_sobre_libros_reales() {
     );
 }
 
-/// Lo que cuesta el índice de nombres de un libro real.
+/// Lo que cuesta «Quién es quién» con un libro real: reunir los nombres al abrirlo, y
+/// los pasajes de cada uno al desplegarlo.
 ///
 /// No afirma qué nombres salen -eso sería meter en la suite contenido con derechos,
 /// y en el registro títulos de nadie-: afirma que se construye en todo libro con
 /// texto, cuánto tarda y cuántos nombres salen, en agregado. La cifra va a
-/// `performance-budgets.md`, sección 4.21. El disco que cuesta es cero: no se
+/// `performance-budgets.md`, sección 1.3. El disco que cuesta es cero: no se
 /// guarda, y `nombres_del_libro.rs` comprueba que no escribe.
 #[test]
 fn el_indice_de_nombres_de_libros_reales_se_construye_sin_modelo_y_sin_guardar() {
@@ -1213,16 +1214,27 @@ fn el_indice_de_nombres_de_libros_reales_se_construye_sin_modelo_y_sin_guardar()
     let fabrica = nb_books_lib::reader::epub::EpubFactory::solo_texto();
     let mut tiempos = Vec::new();
     let mut nombres = Vec::new();
+    let mut por_nombre = Vec::new();
+    let ajustes = nb_books_lib::mundo::Ajustes::new();
     for archivo in muestrear(&raiz, MUESTRA) {
         let Ok(documento) = fabrica.open(&archivo) else {
             continue;
         };
         let reloj = std::time::Instant::now();
-        let indice = nb_books_lib::entidades::construir(documento.as_ref())
-            .expect("todo libro con texto tiene su índice de nombres");
+        let recorrido = nb_books_lib::mundo::Recorrido::de(documento.as_ref())
+            .expect("todo libro con texto se recorre");
+        let mundo = recorrido.mundo(None, &ajustes);
         tiempos.push(reloj.elapsed().as_secs_f64() * 1000.0);
-        nombres.push(indice.entities.len());
-        assert!(indice.entities.len() <= nb_books_lib::entidades::MAXIMO_DE_NOMBRES);
+        nombres.push(mundo.names.len());
+        assert!(mundo.names.len() <= nb_books_lector::mundo::MAXIMO_DE_NOMBRES);
+        for nombre in &mundo.names {
+            let reloj = std::time::Instant::now();
+            let pasajes = recorrido
+                .pasajes(documento.as_ref(), &nombre.name, None, None, &ajustes)
+                .expect("los pasajes de un nombre que está en la lista");
+            por_nombre.push(reloj.elapsed().as_secs_f64() * 1000.0);
+            assert!(!pasajes.is_empty(), "un nombre de la lista sin pasajes");
+        }
     }
     assert!(
         !tiempos.is_empty(),
@@ -1239,76 +1251,12 @@ fn el_indice_de_nombres_de_libros_reales_se_construye_sin_modelo_y_sin_guardar()
         nombres[0],
         nombres[nombres.len() - 1]
     );
-}
-
-/// Y con el índice de búsqueda de la instalación real, **abierto en solo lectura**.
-///
-/// Lo que cuesta preguntarle al índice dónde aparece cada nombre, que es la mitad de
-/// lo que no se puede medir con un libro suelto. Necesita la base real, así que
-/// se omite sin `NB_BOOKS_BASE`; se abre con `SQLITE_OPEN_READ_ONLY` y sin pasar por
-/// `Database::open`, que migraría.
-#[test]
-fn los_sitios_de_los_nombres_salen_del_indice_real_en_un_tiempo_razonable() {
-    let (Some(raiz), Some(base)) = (corpus(), std::env::var_os("NB_BOOKS_BASE")) else {
-        eprintln!("omitida: sin corpus o sin base (define NB_BOOKS_CORPUS y NB_BOOKS_BASE)");
-        return;
-    };
-    let conn = rusqlite::Connection::open_with_flags(
-        &base,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .expect("la base real, en solo lectura");
-    let mut consulta = conn
-        .prepare(
-            "SELECT s.edition_id,
-                    (SELECT r.path FROM library_roots r WHERE r.id = f.root_id) || '/' || f.relative_path
-               FROM search_status s JOIN files f ON f.edition_id = s.edition_id
-              WHERE s.state = 'searchable' AND f.media_type = 'application/epub+zip'
-              LIMIT 20",
-        )
-        .expect("consulta");
-    let libros: Vec<(String, String)> = consulta
-        .query_map([], |f| Ok((f.get(0)?, f.get(1)?)))
-        .expect("libros")
-        .filter_map(Result::ok)
-        .filter(|(_, ruta)| std::path::Path::new(ruta).starts_with(&raiz))
-        .collect();
-    use nb_books_lib::reader::ProviderFactory;
-    let fabrica = nb_books_lib::reader::epub::EpubFactory::solo_texto();
-    // Lo que cuesta **una** consulta, que es lo que se paga al desplegar un nombre, y
-    // lo que costaría preguntarlas todas al construir la lista, que es lo que se
-    // descartó por esta misma medida.
-    let mut por_nombre = Vec::new();
-    let mut por_libro = Vec::new();
-    for (edicion, ruta) in &libros {
-        let Ok(documento) = fabrica.open(std::path::Path::new(ruta)) else {
-            continue;
-        };
-        let indice = nb_books_lib::entidades::construir(documento.as_ref()).expect("nombres");
-        let libro = std::time::Instant::now();
-        for entidad in &indice.entities {
-            let reloj = std::time::Instant::now();
-            let sitios = nb_books_lib::entidades::sitios_del_indice(&conn, edicion, &entidad.name)
-                .expect("consulta")
-                .expect("el libro está indexado");
-            por_nombre.push(reloj.elapsed().as_secs_f64() * 1000.0);
-            assert!(sitios.len() <= nb_books_lib::entidades::MAXIMO_DE_SITIOS);
-        }
-        por_libro.push(libro.elapsed().as_secs_f64() * 1000.0);
+    if !por_nombre.is_empty() {
+        por_nombre.sort_by(f64::total_cmp);
+        eprintln!(
+            "corpus: los pasajes de un nombre, {:.1} ms de mediana y {:.1} de máximo",
+            por_nombre[por_nombre.len() / 2],
+            por_nombre[por_nombre.len() - 1]
+        );
     }
-    assert!(
-        !por_nombre.is_empty(),
-        "ningún libro indexado de la base está en el corpus"
-    );
-    por_nombre.sort_by(f64::total_cmp);
-    por_libro.sort_by(f64::total_cmp);
-    eprintln!(
-        "base real: {} libros y {} nombres; una consulta, {:.1} ms de mediana y {:.1} de máximo; todas las de un libro, {:.0} ms de mediana y {:.0} de máximo",
-        por_libro.len(),
-        por_nombre.len(),
-        por_nombre[por_nombre.len() / 2],
-        por_nombre[por_nombre.len() - 1],
-        por_libro[por_libro.len() / 2],
-        por_libro[por_libro.len() - 1]
-    );
 }

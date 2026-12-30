@@ -14,6 +14,7 @@ Los atajos del lector funcionan con un documento abierto. Las letras no distingu
 | `Flecha abajo` | Párrafo siguiente |
 | `Flecha arriba` | Párrafo anterior |
 | `I` | Índice |
+| `N` | Quién es quién |
 | `P` | ¿Dónde estoy? |
 | `Esc` | Volver |
 

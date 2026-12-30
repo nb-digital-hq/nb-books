@@ -84,7 +84,7 @@ contra la lista de funciones de la competencia.
 | Ajustar el texto a sus ojos y a la luz | Tipografía, cuerpo, interlineado, márgenes, fondo | Ajustes del libro (`T`) y temas |
 | Tropezar con una palabra que no conoce | Consulta **sin salir del texto** y sin perder la posición | Consulta en línea consentida (`C`); ver [consulta](../../architecture/lookup.md) |
 | Tropezar con un idioma que no domina | Traducción de la selección, en el sitio | Traductor en línea con consentimiento |
-| Querer saber quién era ese personaje | Índice de entidades con dónde aparecen | Nombres del libro, local y sin IA |
+| Querer saber quién era ese personaje | Índice de entidades con dónde aparecen | «Quién es quién» (`N`), local, sin IA y sin destripar |
 | Marcar algo para volver | Que marcar cueste **menos** que no marcar | Marcador con una tecla (`B`) |
 | Escribir qué le pareció | Nota anclada, recuperable sin abrir el libro | Notas ancladas y vista de anotaciones en Estudio |
 | Seguir el texto con la voz | Lectura en voz alta con seguimiento visual | Voces del sistema, voz neuronal y audio preparado |
@@ -181,7 +181,7 @@ Ideas concretas que existen, funcionan y encajan con lo que ya construimos:
 | Idea | De dónde | Por qué encaja aquí |
 |---|---|---|
 | **Lista de vocabulario consultado** | Kindle ("Vocabulary Builder") | Se exporta en CSV, que abre cualquier hoja de cálculo e importa Anki, y se convierte en tarjetas con la palabra en su contexto delante y la definición guardada detrás, sin IA ni una consulta de red al repasar |
-| **Índice de entidades del libro** | Kindle ("X-Ray") | Local y sin IA: los nombres que se repiten, con dónde aparecen según el índice de búsqueda. **No distingue** personajes de lugares, porque sin un modelo sería adivinar. No se guarda nada |
+| **Índice de entidades del libro** | Kindle ("X-Ray") | «Quién es quién»: local y sin IA, los nombres que se repiten, por dónde salen y con quién se cruzan. **Solo cuenta lo ya leído**, y el libro entero si se pide. **No distingue** personajes de lugares ni une variantes, porque sería adivinar: eso lo corrige quien lee, y es lo único que se guarda |
 | **Mapa del libro** | KOReader ("Book Map") | Arriba del índice del lector: capítulos por tramos, lo leído, dónde se está y las anotaciones, cada una llevando a su sitio por Locator. Agrupa para que lo que se pinta no crezca con lo anotado |
 | **"¿Dónde estoy?"** | Thorium | Rastro de encabezados para quien usa lector de pantalla (`P`) |
 | **Perfiles de lectura** | KOReader | Los modos de lectura son **perfiles**, no paletas |

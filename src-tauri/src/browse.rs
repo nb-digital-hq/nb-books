@@ -903,6 +903,141 @@ pub fn shelves(conn: &Connection, peticion: &ShelfQuery) -> NbResult<ShelfPage> 
     })
 }
 
+/// Lo largo que es un libro, para darle grosor en el librero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct BookLength {
+    pub edition_id: String,
+    /// Cuántos fragmentos de texto tiene en el índice de búsqueda. Todos miden lo
+    /// mismo, así que sirve para comparar libros, no para decir cuántas páginas son.
+    pub fragments: u32,
+}
+
+/// Lo largos que son unos libros, medidos por su texto.
+///
+/// Sale del índice de búsqueda y no del tamaño del archivo, que en un libro con
+/// ilustraciones habla de las ilustraciones. Uno sin texto indexado —un PDF
+/// escaneado, o uno recién importado— no vuelve, y quien pinta le da un grosor medio.
+///
+/// Va aparte de `browse` porque solo la necesita el librero.
+///
+/// Cota: [`MAXIMO_DE_LARGOS`]; las que pasen de ahí no se miran.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+pub fn lengths(conn: &Connection, ids: &[String]) -> NbResult<Vec<BookLength>> {
+    let ids = &ids[..ids.len().min(MAXIMO_DE_LARGOS)];
+    let mut stmt = conn
+        .prepare_cached("SELECT count(*) FROM text_chunks WHERE edition_id = ?1")
+        .map_err(|e| fallo(&e))?;
+    let mut salida = Vec::with_capacity(ids.len());
+    for id in ids {
+        let n: i64 = stmt
+            .query_row([id], |fila| fila.get(0))
+            .map_err(|e| fallo(&e))?;
+        if n > 0 {
+            salida.push(BookLength {
+                edition_id: id.clone(),
+                fragments: u32::try_from(n).unwrap_or(u32::MAX),
+            });
+        }
+    }
+    Ok(salida)
+}
+
+/// Lo que cabe en la página más grande de la biblioteca.
+pub const MAXIMO_DE_LARGOS: usize = 100;
+
+/// Lo que la página de un autor enseña aparte de sus libros.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct AuthorOverview {
+    /// El nombre tal como lo filtra `BrowseFilter::Author`.
+    pub name: String,
+    /// Cuántos libros suyos hay en la biblioteca.
+    pub books: u32,
+    /// Cuántos están empezados y sin terminar.
+    pub started: u32,
+    /// Cuántos ha terminado.
+    pub finished: u32,
+    /// Sus series, con cuántos libros suyos tiene cada una.
+    pub series: Vec<Shelf>,
+    /// Las colecciones donde está, con cuántos libros suyos tiene cada una.
+    pub collections: Vec<crate::collections::CollectionSummary>,
+}
+
+/// La página de un autor: sus series y sus colecciones por separado, además de
+/// cuántos libros suyos hay y cuántos se han leído.
+///
+/// Antes elegir un autor solo filtraba la biblioteca; ahora cada autor tiene su
+/// página, como un artista en NB Sound. Sus libros siguen saliendo de
+/// `browse` con `BrowseFilter::Author`, que pagina y ordena.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si alguna consulta falla.
+pub fn author_overview(conn: &Connection, name: &str) -> NbResult<AuthorOverview> {
+    const SUYAS: &str = "SELECT ec.edition_id FROM contributors c
+                           JOIN edition_contributors ec ON ec.contributor_id = c.id
+                          WHERE c.name = ?1 AND ec.role = 'author'";
+
+    let (books, started, finished): (i64, i64, i64) = conn
+        .query_row(
+            &format!(
+                // Los mismos umbrales que `BrowseFilter::InProgress` y la tarjeta
+                // del libro: empezado desde el 1 %, terminado desde el 99 %.
+                "SELECT count(*),
+                        count(*) FILTER (WHERE coalesce(p.avance, 0) >= 0.01
+                                           AND coalesce(p.avance, 0) < 0.99),
+                        count(*) FILTER (WHERE coalesce(p.avance, 0) >= 0.99)
+                   FROM editions e
+                   LEFT JOIN (SELECT edition_id,
+                                     json_extract(locator, '$.locations.totalProgression') AS avance
+                                FROM progress WHERE profile = 'default') p
+                          ON p.edition_id = e.id
+                  WHERE e.id IN ({SUYAS})"
+            ),
+            [name],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(|e| fallo(&e))?;
+
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT e.series_title, count(*) AS n FROM editions e
+              WHERE e.id IN ({SUYAS})
+                AND e.series_title IS NOT NULL AND trim(e.series_title) <> ''
+              GROUP BY e.series_title
+              ORDER BY n DESC, e.series_title COLLATE NOCASE"
+        ))
+        .map_err(|e| fallo(&e))?;
+    let series = stmt
+        .query_map([name], |row| {
+            let titulo: String = row.get(0)?;
+            Ok(Shelf {
+                kind: ShelfKind::Series,
+                key: titulo.clone(),
+                label: titulo,
+                count: u32::try_from(row.get::<_, i64>(1)?).unwrap_or(u32::MAX),
+            })
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|e| fallo(&e))?;
+
+    let cifra = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+    Ok(AuthorOverview {
+        name: name.to_owned(),
+        books: cifra(books),
+        started: cifra(started),
+        finished: cifra(finished),
+        series,
+        collections: crate::collections::Collection::of_author(conn, name)?,
+    })
+}
+
 /// Idioma, formato y año se cuentan al vuelo, sin materializar.
 ///
 /// Son pocas -una decena de idiomas, tres formatos, unos cientos de años- y el

@@ -193,6 +193,11 @@ test('los retratos conservan el aviso y se invalidan al cambiar su permiso', asy
       const respuesta = await invocar(comando, args);
       if (comando === 'allow_author_photos') autorizado = true;
       if (comando === 'clear_author_photos') autorizado = false;
+      if (comando === 'network_report' && autorizado) {
+        const informe = respuesta as { consents: unknown[] };
+        const permiso = { host: 'www.wikidata.org', purpose: 'metadata', grantedAt: '' };
+        return { ...informe, consents: [...informe.consents, permiso] };
+      }
       if (comando !== 'author_photos_lookup') return respuesta;
       if (consultas++ === 0) await new Promise((resolver) => setTimeout(resolver, 200));
       return {
@@ -233,17 +238,16 @@ test('los retratos conservan el aviso y se invalidan al cambiar su permiso', asy
     .locator('.nb-ajustes-nav')
     .getByRole('button', { name: 'Privacidad', exact: true })
     .click();
-  const permiso = page.getByRole('switch', { name: 'Retratos de autores', exact: true });
-  await permiso.click();
-  await expect(permiso).toHaveAttribute('aria-checked', 'false');
-  await permiso.click();
-  await expect(permiso).toHaveAttribute('aria-checked', 'true');
+  const permiso = page.getByRole('listitem').filter({ hasText: 'Fotos de autores' });
+  const pulsar = (accion: string) => permiso.getByRole('button', { name: accion }).click();
+  await pulsar('Autorizar');
+  await expect(permiso.getByRole('button', { name: 'Revocar' })).toBeVisible();
   await autores();
   await expect(page.locator('.nb-retrato-img')).toHaveCount(2);
   await expect(page.locator('.nb-aviso-red')).toHaveCount(0);
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
-  await permiso.click();
-  await expect(permiso).toHaveAttribute('aria-checked', 'false');
+  await pulsar('Revocar');
+  await expect(permiso.getByRole('button', { name: 'Autorizar' })).toBeVisible();
   await autores();
   await expect(page.locator('.nb-retrato-img')).toHaveCount(0);
 });

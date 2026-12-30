@@ -35,6 +35,9 @@ export const cargarLector = () => {
 /** Los paneles del lector van juntos: sin documento abierto no se usa ninguno. */
 export const cargarPanelesDelLector = () => import('./lector/paneles');
 
+/** La biblioteca: se arranca en Inicio, y se adelanta en cuanto Inicio está pintado. */
+export const cargarBiblioteca = () => import('./LibraryView.svelte');
+
 export const cargarEstudio = () => import('./vistas/StudyView.svelte');
 
 export const cargarAjustes = () => import('./vistas/SettingsView.svelte');
@@ -54,3 +57,6 @@ export const cargarReproductor = () => import('$lib/voz/reproductor.svelte');
 
 /** Identidad y actividad local, cargadas solo al abrir el perfil. */
 export const cargarPerfil = () => import('./vistas/ProfileView.svelte');
+
+/** Los audiolibros: su estantería, la vista de escucha y su reproductor. */
+export const cargarAudiolibros = () => import('./audiolibros');

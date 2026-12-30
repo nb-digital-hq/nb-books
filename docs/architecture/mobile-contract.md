@@ -52,6 +52,9 @@ Ajustes invalida su token y cierra sus conexiones en ese momento.
 | `GET /api/v1/buscar?q=&desde=&limit=` | La búsqueda de texto completo del PC sobre toda la biblioteca: `edicion`, `titulo`, `locator`, `pasaje`, `seleccionada`. Hasta 50 por página. Solo en directo: el teléfono no tiene el índice |
 | `GET /api/v1/archivo/{huella}` | El archivo de una edición seleccionada, con `Range` de un tramo (`206`, `Content-Range`) para reanudar |
 | `GET /api/v1/portada/{edicion}` | La miniatura de la portada de una edición seleccionada |
+| `GET /api/v1/audiolibros` | Los audiolibros preparados de lo seleccionado: `id`, `edicion`, `titulo`, `entero`, `voz`, `parcial`, `duracion_ms`, `bytes`, `posicion_ms`, `terminado`, `escuchado_en`. Primero lo que se está escuchando |
+| `GET /api/v1/audiolibros/{id}` | Lo que hace falta para escucharlo sin el PC: `capitulos`, `marcas` con su `locator` y `frases`, cada una `[desde_ms, hasta_ms, texto, abre_parrafo]` |
+| `GET /api/v1/audio/{id}` | El audio (Ogg Opus) con `Range`, para descargarlo o escucharlo en directo |
 | `POST /api/v1/cambios` | Lo que sube el teléfono (sección 5) |
 | `GET /api/v1/control` | El WebSocket de Leer en el PC (sección 6) |
 
@@ -70,13 +73,13 @@ teléfono guarda la última versión que aplicó y pide desde ahí:
 
 | Entidad | Datos |
 |---|---|
-| `edicion` | Ficha: título, autoría, serie, idioma, editorial, fecha, sinopsis, materias, `portada` y `archivo` (`huella`, `bytes`, `tipo`, `disponible`) |
+| `edicion` | Ficha: título, autoría, serie, idioma, editorial, fecha, sinopsis, materias, `nombres` (correcciones de «Quién es quién»: `clave` y `une_a`, nulo si se quitó), `largo` (fragmentos de texto en el índice de búsqueda, para comparar unos libros con otros; nulo si aún no se ha indexado o no tiene texto, y al indexarse la ficha cambia de versión), `portada` y `archivo` (`huella`, `bytes`, `tipo`, `disponible`) |
 | `coleccion` | `id`, `nombre`, `tipo` y sus `ediciones` |
 | `anotacion` | `id`, `edicion`, `tipo`, `texto`, `locator`, `trazo`, `creada_en`, `baja_en`, `sustituye_a` |
 | `progreso` | La posición del PC: `edicion`, `locator`, `actualizado_en` |
 | `sesion` | `id`, `edicion`, `inicio`, `fin`, `desde`, `hasta` |
 | `vocabulario` | `id`, `edicion`, `lema`, `termino`, `proveedor`, `locator`, `creada_en` |
-| `tarjeta` | `id`, `edicion`, `tipo`, `anverso`, `reverso`, `opciones` y su `base` de repaso espaciado |
+| `tarjeta` | `id`, `edicion`, `tipo`, `anverso`, `reverso`, `opciones`, `clase` (`propia` si la escribió la persona, `vocabulario` si salió de una palabra consultada, `generada` si la hizo un modelo), `locator`, `creada_en`, `editada_en` y su `base` de repaso espaciado |
 | `repaso` | `id`, `tarjeta`, `calificacion`, `repasado_en` |
 | `nota` | `id`, `titulo`, `cuerpo`, `revision`, `actualizada_en` |
 
@@ -92,8 +95,11 @@ ignorarla no le cuesta nada.
 |---|---|
 | `anotaciones` | Se suman por `id`; llegar dos veces no duplica. Una anotación es inmutable: editar es una nueva con `sustituye_a` |
 | `posiciones` | Van a `progreso_de_dispositivos`, una por teléfono y edición, y nunca retroceden por `actualizado_en`. No tocan la del PC |
+| `escuchas` | Por dónde va cada audiolibro: `id`, `posicion_ms`, `actualizado_en`. Es una sola para el PC y el teléfono y gana la más reciente; una preparación que ya no existe se rechaza |
 | `sesiones` | Se suman por `id` |
 | `vocabulario` | Se suma por `id` |
+| `tarjetas` | Las que la persona escribe en el teléfono: `id`, `edicion`, `anverso`, `reverso`, `opciones` y `correcta` si es una pregunta, `locator` si sale de un pasaje, `creada_en`, `editada_en` y `borrada`. Gana la última edición. Solo las propias: una generada se rechaza. Se aplican antes que `repasos` |
+| `nombres` | Correcciones de «Quién es quién»: `id`, `edicion`, `nombre` y `cambio`, que es `{"kind": "merge", "into": "..."}`, `{"kind": "hide"}` o `{"kind": "reset"}`. Se aplican en orden con la misma función del motor de lectura en los dos lados, y repetir una no cambia nada |
 | `repasos` | Se suman por `id` en `registro_de_repasos`, y la tarjeta se recalcula desde su base con SM-2: el mismo resultado en los dos lados |
 | `notas` | Llevan la `revision_vista`. Si la nota cambió en el PC después, el cambio entra como nota nueva y se devuelve en `notas_copiadas` |
 
@@ -117,7 +123,7 @@ El teléfono envía órdenes, y cada una recibe `{"tipo": "ack", "aceptada": tru
 
 | Orden | Efecto en el PC |
 |---|---|
-| `{"tipo": "comando", "id"}` | Un comando del registro del lector, por el mismo camino que su tecla. Admitidos: `pagina-siguiente`, `pagina-anterior`, `bloque-siguiente`, `bloque-anterior`, `marcador`, `voz`, `modo-de-lectura`, `inmersion`, `pantalla-completa`, `acercar`, `alejar`, `letra-mayor`, `letra-menor` (cambian el cuerpo de la letra en un texto que fluye y el zoom en una página que se pinta como imagen), `capitulo-siguiente`, `capitulo-anterior`, `avance-automatico`, `salir` |
+| `{"tipo": "comando", "id"}` | Un comando del registro del lector, por el mismo camino que su tecla. Admitidos: `pagina-siguiente`, `pagina-anterior`, `bloque-siguiente`, `bloque-anterior`, `marcador`, `voz`, `cerrar-voz`, `modo-de-lectura`, `inmersion`, `pantalla-completa`, `acercar`, `alejar`, `letra-mayor`, `letra-menor` (cambian el cuerpo de la letra en un texto que fluye y el zoom en una página que se pinta como imagen), `capitulo-siguiente`, `capitulo-anterior`, `avance-automatico`, `salir` |
 | `{"tipo": "abrir", "edicion"}` | Abre la edición en el lector |
 | `{"tipo": "irA", "progresion"}` | Va al capítulo que contiene esa progresión, de 0 a 1 |
 | `{"tipo": "irAlLocator", "locator"}` | Va a un Locator exacto |
@@ -125,7 +131,8 @@ El teléfono envía órdenes, y cada una recibe `{"tipo": "ack", "aceptada": tru
 | `{"tipo": "avance", "velocidad"}` | Avance automático de 0 a 10; `0` lo detiene |
 
 Dos comandos no hacen desde el teléfono lo mismo que su tecla, porque la tecla abre un panel que el teléfono no
-ve: `voz` empieza, pausa o reanuda la lectura en voz alta desde lo visible; `modo-de-lectura` pasa al siguiente modo.
+ve: `voz` empieza, pausa o reanuda la lectura en voz alta desde lo visible, y `cerrar-voz` la termina y quita el
+narrador; con un audio preparado puesto en el lector, las dos actúan sobre él; `modo-de-lectura` pasa al siguiente modo.
 
 Con dos teléfonos, manda el último que dio una orden. El PC enseña "Controlado desde" con el nombre del teléfono y
 un botón para cortar; cortar o revocar cierra las conexiones de control. Las órdenes nunca van en el otro sentido:

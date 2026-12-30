@@ -94,8 +94,21 @@ pub enum SettingKey {
     /// ofrece los tamaños de `paginacion.ts`; aquí se guarda el número que se
     /// eligió.
     LibraryPageSize,
-    /// Forma de la vista de la biblioteca: `cuadricula`, `mosaico` o `lista`.
+    /// Forma de la vista de la biblioteca: `cuadricula`, `mosaico`, `lista` o
+    /// `librero`.
     LibraryView,
+    /// Cómo es el librero: `madera:decoracion`. La interfaz conoce los valores y
+    /// vuelve a los de partida ante uno que no reconozca.
+    LibraryShelf,
+    /// El narrador en pantalla: dónde se pone, quién es y en qué sala lee. La
+    /// interfaz conoce la forma; vacío es la de partida, que lo deja sin enseñar.
+    NarratorStage,
+    /// Cómo leen los locutores: expresión, pausas y tono. La forma es
+    /// `voice::locutores::estilo::Estilo`; vacío es la de fábrica.
+    AnnouncerStyle,
+    /// Qué locutor lee cada idioma: `{"es": "voz-es-es-1"}`. Vacío es el primero
+    /// instalado de cada uno.
+    AnnouncerVoices,
     /// Por qué se ordena la biblioteca y en qué sentido: `criterio:asc` o
     /// `criterio:desc`, con el criterio de `browse::BrowseSort`.
     ///
@@ -140,6 +153,11 @@ pub enum SettingKey {
     BackupFolder,
     /// Marca ISO 8601 UTC de la última copia automática local.
     BackupLastAt,
+    /// Si NB Books publica su instantánea en el tablero de NB Hub y atiende Spotlight NB.
+    ///
+    /// Encendido de fábrica: es un archivo local en la carpeta de datos del usuario que solo
+    /// lee NB Hub en este mismo equipo (agregados y títulos, nunca texto ni rutas).
+    SuiteBoard,
     /// Cuánto disco puede ocupar lo derivado, en tanto por ciento de lo que
     /// ocupan los documentos: 20, 30 o 40.
     ///
@@ -279,6 +297,10 @@ pub const TODAS: &[SettingKey] = &[
     SettingKey::TranslationTarget,
     SettingKey::LibraryPageSize,
     SettingKey::LibraryView,
+    SettingKey::LibraryShelf,
+    SettingKey::NarratorStage,
+    SettingKey::AnnouncerStyle,
+    SettingKey::AnnouncerVoices,
     SettingKey::LibrarySort,
     SettingKey::SidebarFoldedCards,
     SettingKey::HomeSuggestions,
@@ -288,6 +310,7 @@ pub const TODAS: &[SettingKey] = &[
     SettingKey::BackupFrequency,
     SettingKey::BackupFolder,
     SettingKey::BackupLastAt,
+    SettingKey::SuiteBoard,
     SettingKey::DerivedBudget,
     SettingKey::AiThreads,
     SettingKey::AiHost,
@@ -337,6 +360,10 @@ impl SettingKey {
             Self::TranslationTarget => "translation_target",
             Self::LibraryPageSize => "library_page_size",
             Self::LibraryView => "library_view",
+            Self::LibraryShelf => "library_shelf",
+            Self::NarratorStage => "narrator_stage",
+            Self::AnnouncerStyle => "announcer_style",
+            Self::AnnouncerVoices => "announcer_voices",
             Self::LibrarySort => "library_sort",
             Self::SidebarFoldedCards => "sidebar_folded_cards",
             Self::HomeSuggestions => "home_suggestions",
@@ -346,6 +373,7 @@ impl SettingKey {
             Self::BackupFrequency => "backup_frequency",
             Self::BackupFolder => "backup_folder",
             Self::BackupLastAt => "backup_last_at",
+            Self::SuiteBoard => "suite_board",
             Self::DerivedBudget => "derived_budget",
             Self::AiThreads => "ai_threads",
             Self::AiHost => "ai_host",
@@ -458,6 +486,10 @@ impl SettingKey {
             // desplazarse mucho, y muy por debajo del presupuesto de nodos.
             Self::LibraryPageSize => SettingValue::Number(50.0),
             Self::LibraryView => SettingValue::Text("cuadricula".to_owned()),
+            Self::LibraryShelf => SettingValue::Text("nogal:mixta".to_owned()),
+            Self::NarratorStage | Self::AnnouncerStyle | Self::AnnouncerVoices => {
+                SettingValue::Text(String::new())
+            }
             // Lo último que entró, primero: es lo que se busca al volver de
             // importar, y era el orden de siempre antes de guardarse.
             Self::LibrarySort => SettingValue::Text("addedAt:desc".to_owned()),
@@ -468,6 +500,7 @@ impl SettingKey {
             Self::MobileServer => SettingValue::Flag(false),
             Self::BackupFrequency => SettingValue::Number(0.0),
             Self::BackupFolder | Self::BackupLastAt => SettingValue::Text(String::new()),
+            Self::SuiteBoard => SettingValue::Flag(true),
             Self::DerivedBudget => SettingValue::Number(20.0),
             Self::AiThreads => SettingValue::Number(0.0),
             // Vacíos de fábrica, por lo mismo que la voz y el traductor: elegir por
@@ -571,7 +604,7 @@ pub const GENERADORES_DE_IA_ADMITIDOS: &[&str] = &["local", "external"];
 /// servicio. Es lista cerrada por lo mismo que el proveedor de IA: el valor decide
 /// a quién se le pide el audio, y uno inventado desde el webview no puede llegar a
 /// significar nada.
-pub const ORIGENES_DE_VOZ_ADMITIDOS: &[&str] = &["local", "neural", "remote"];
+pub const ORIGENES_DE_VOZ_ADMITIDOS: &[&str] = &["local", "neural", "announcer", "remote"];
 
 /// Los topes de memoria para un modelo cargado que se admiten, en MiB.
 pub const MEMORIAS_DE_IA_ADMITIDAS: &[f64] = &[512.0, 1024.0, 2048.0, 4096.0, 8192.0];
@@ -1148,7 +1181,7 @@ mod tests {
         let todas = snapshot(&conn).expect("instantánea");
 
         assert_eq!(todas.len(), TODAS.len());
-        assert_eq!(todas.len(), 51);
+        assert_eq!(todas.len(), 56);
         assert!(todas.iter().all(|ajuste| ajuste.key != "accent_color"));
     }
 

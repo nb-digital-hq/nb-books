@@ -9,7 +9,13 @@
  * Contrato: `docs/architecture/mobile-contract.md`.
  */
 
-import type { MobileDevice, MobilePairing, MobileServerState } from '$lib/bindings';
+import type {
+  FirewallStatus,
+  MobileDevice,
+  MobilePairing,
+  MobilePosition,
+  MobileServerState
+} from '$lib/bindings';
 
 import { call } from './index';
 
@@ -23,6 +29,16 @@ export function mobileSetEnabled(enabled: boolean): Promise<MobileServerState> {
   return call<MobileServerState>('mobile_set_enabled', { enabled });
 }
 
+/** Si el cortafuegos del sistema deja llegar al teléfono. Solo comprueba. */
+export function mobileFirewall(): Promise<FirewallStatus> {
+  return call<FirewallStatus>('mobile_firewall');
+}
+
+/** Pide al sistema (ventana de administrador) que deje llegar al teléfono. */
+export function mobileFirewallAllow(): Promise<FirewallStatus> {
+  return call<FirewallStatus>('mobile_firewall_allow');
+}
+
 /** Un QR y un código nuevos para emparejar. Enciende el servidor. */
 export function mobilePair(): Promise<MobilePairing> {
   return call<MobilePairing>('mobile_pair');
@@ -31,6 +47,11 @@ export function mobilePair(): Promise<MobilePairing> {
 /** Los teléfonos emparejados. */
 export function mobileDevices(): Promise<MobileDevice[]> {
   return call<MobileDevice[]>('mobile_devices');
+}
+
+/** El teléfono que va más adelante que este equipo en un libro, si hay alguno. */
+export function mobilePosition(editionId: string): Promise<MobilePosition | null> {
+  return call<MobilePosition | null>('mobile_position', { editionId });
 }
 
 /** Revoca un teléfono: deja de poder conectarse en ese momento. */

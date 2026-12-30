@@ -12,7 +12,8 @@ use nb_books_lib::db::catalog::{
 };
 use nb_books_lib::db::Database;
 use nb_books_lib::home::{
-    filas, lectura, HomeRow, HomeRowKind, HomeRowLayout, EN_LISTA, MINIMO_POR_FILA,
+    filas, historial, lectura, HomeRow, HomeRowKind, HomeRowLayout, DIAS_DE_HISTORIAL, EN_LISTA,
+    MINIMO_POR_FILA,
 };
 use nb_books_lib::reader::progress;
 use nb_books_lib::reader::provider::Precision;
@@ -328,4 +329,116 @@ fn un_dia_sin_leer_corta_la_racha() {
     }
 
     assert_eq!(lectura(&conn).expect("cifras").streak_days, 1);
+}
+
+/// Inicio y «Tu lectura» cuentan los mismos días, los del calendario de quien lee,
+/// y una racha larga no se queda en el mes.
+#[test]
+fn la_racha_viva_y_la_mas_larga_salen_de_la_misma_cuenta() {
+    let db = base();
+    let conn = db.connection().expect("conexión");
+    let edicion_id = edicion(&conn, "Leído", None);
+    // El primer y el último minuto del día local caen en días UTC distintos en
+    // casi todos los husos.
+    for dias in 0..45 {
+        for (n, hora) in ["+1 minute", "+1438 minutes"].iter().enumerate() {
+            if dias == 0 && n == 1 {
+                continue;
+            }
+            conn.execute(
+                "INSERT INTO reading_sessions (id, edition_id, started_at, ended_at, start_locator)
+                 VALUES (?1, ?2,
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', ?3, ?4, 'utc'),
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', ?3, ?4, '+1 minute', 'utc'),
+                         ?5)",
+                (
+                    format!("s{dias}-{n}"),
+                    &edicion_id,
+                    format!("-{dias} days"),
+                    hora,
+                    serde_json::to_string(&locator(0.1)).expect("json"),
+                ),
+            )
+            .expect("sesión");
+        }
+    }
+    let cifras = lectura(&conn).expect("cifras");
+    let h = historial(&conn).expect("historial");
+    assert_eq!(cifras.streak_days, 45);
+    assert_eq!(h.longest_streak, 45);
+    assert_eq!(cifras.minutes_today, 1);
+    assert_eq!(cifras.minutes_week, 13, "hoy y los seis días anteriores");
+    let de_la_grafica: u32 = h.days.iter().rev().take(7).map(|d| d.minutes).sum();
+    assert_eq!(cifras.minutes_week, de_la_grafica);
+}
+
+/// «Tu lectura» cuenta lo mismo por todos los lados: el mes día a día, las horas,
+/// los días de la semana y los puestos suman los mismos minutos, y la racha más
+/// larga es la de verdad aunque ya no siga viva.
+#[test]
+fn el_historial_reparte_los_mismos_minutos_por_dias_horas_y_libros() {
+    let db = base();
+    let conn = db.connection().expect("conexión");
+    let largo = edicion(&conn, "Largo", None);
+    let corto = edicion(&conn, "Corto", None);
+    let persona = Contributor::ensure(&conn, "Autora").expect("autora");
+    Contributor::link(&conn, &largo, &persona.id, ContributorRole::Author, 0).expect("enlace");
+    Contributor::link(&conn, &corto, &persona.id, ContributorRole::Author, 0).expect("enlace");
+
+    let sesion = |id: &str, edicion: &str, hace: u32, minutos: u32| {
+        conn.execute(
+            "INSERT INTO reading_sessions (id, edition_id, started_at, ended_at, start_locator)
+             VALUES (?1, ?2, datetime('now', ?3), datetime('now', ?3, ?4), ?5)",
+            (
+                id,
+                edicion,
+                format!("-{hace} days"),
+                format!("+{minutos} minutes"),
+                serde_json::to_string(&locator(0.1)).expect("json"),
+            ),
+        )
+        .expect("sesión");
+    };
+    // Tres días seguidos hace tiempo y uno suelto hace dos días: la racha viva
+    // es cero y la más larga, tres.
+    sesion("a", &largo, 12, 30);
+    sesion("b", &largo, 11, 30);
+    sesion("c", &corto, 10, 10);
+    sesion("d", &largo, 2, 20);
+    progress::save(&conn, &corto, "default", &locator(1.0), Precision::Exact).expect("terminado");
+
+    let h = historial(&conn).expect("historial");
+    assert_eq!(
+        h.days.len(),
+        DIAS_DE_HISTORIAL as usize,
+        "un mes sin huecos"
+    );
+    let del_mes: u32 = h.days.iter().map(|d| d.minutes).sum();
+    assert_eq!(del_mes, 90);
+    assert_eq!(h.total_minutes, 90);
+    assert_eq!(h.by_hour.len(), 24);
+    assert_eq!(
+        h.by_hour.iter().sum::<u32>(),
+        90,
+        "las horas suman lo mismo"
+    );
+    assert_eq!(h.by_weekday.len(), 7);
+    assert_eq!(
+        h.by_weekday.iter().sum::<u32>(),
+        90,
+        "la semana suma lo mismo"
+    );
+    assert_eq!(h.sessions, 4);
+    assert_eq!(h.active_days, 4);
+    assert_eq!(h.longest_streak, 3);
+    assert_eq!(h.finished, 1);
+    let puestos: Vec<(&str, u32)> = h
+        .top_books
+        .iter()
+        .map(|l| (l.title.as_str(), l.minutes))
+        .collect();
+    assert_eq!(puestos, vec![("Largo", 80), ("Corto", 10)]);
+    assert_eq!(h.top_books[1].progression, Some(1.0));
+    assert_eq!(h.top_authors.len(), 1);
+    assert_eq!((h.top_authors[0].minutes, h.top_authors[0].books), (90, 2));
 }

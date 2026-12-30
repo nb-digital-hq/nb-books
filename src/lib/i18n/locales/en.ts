@@ -22,7 +22,7 @@ export const en: Diccionario = {
     colecciones: 'Collections',
     importarCorto: 'Add books',
     dispositivos: 'Devices',
-    audiolibrosCorto: 'Audiobooks',
+    audiolibrosCorto: 'Prepare audio',
     audiolibros: 'Prepare audiobooks',
     cajonImportarSub: 'Add documents or folders while keeping every file where it is.',
     cajonDispositivosSub: 'Sync books, notes and remote control over your local network.',
@@ -62,38 +62,11 @@ export const en: Diccionario = {
     lector: 'Reader'
   },
 
-  barraLectura: {
-    region: 'Reading bar',
-    volverAlLector: 'Return to reader',
-    continuarLectura: 'Continue reading',
-    dondeEstoy: 'Where am I? and contents',
-    estudio: 'Open study',
-    marcadorRapido: 'Save bookmark',
-    audiolibros: 'Audiobook preparer',
-    reproducirVoz: 'Read aloud',
-    pausarVoz: 'Pause read aloud',
-    fragmentoAnterior: 'Previous segment',
-    fragmentoSiguiente: 'Next segment',
-    velocidadVoz: 'Voice speed',
-    progreso: 'Reading progress',
-    cerrarLibro: 'Close book',
-    salirInmersion: 'Exit fullscreen',
-    lenguajeVisual: 'Design language',
-    lenguajeVisualAyuda: 'Changes geometry and elevation without altering theme colors.',
-    tipografiaInterfaz: 'Typeface',
-    tipografiaInterfazAyuda: 'All font families are bundled inside the application.',
-    catalogoTemas: '100-Theme Catalog',
-    catalogoTemasAyuda: 'NB Books themes, other suite apps, and personal styles.',
-    buscarTema: 'Filter themes by name',
-    grupoBooks: 'NB Books',
-    grupoSuite: 'NB Digital Suite',
-    grupoPersonal: 'Personal styles'
-  },
-
   destinos: {
     perfil: 'Your reading',
     inicio: 'Home',
     biblioteca: 'Library',
+    audiolibros: 'Audiobooks',
     estudio: 'Study',
     ajustes: 'Settings'
   },
@@ -101,6 +74,7 @@ export const en: Diccionario = {
   paneles: {
     colecciones: 'Collections',
     indice: 'Contents',
+    mundo: 'Who’s who',
     anotaciones: 'Annotations',
     consulta: 'Lookup',
     voz: 'Read aloud',
@@ -117,6 +91,12 @@ export const en: Diccionario = {
 
   inicio: {
     region: 'Home',
+    saludoManana: 'Good morning',
+    saludoTarde: 'Good afternoon',
+    saludoNoche: 'Good evening',
+    saludoConNombre: '{saludo}, {nombre}',
+    tuLectura: 'Your reading',
+    verHistorial: 'See your history',
     retomar: 'Keep reading',
     continuar: 'Continue',
     detalles: 'Details',
@@ -164,6 +144,21 @@ export const en: Diccionario = {
     cuadricula: 'View as grid',
     lista: 'View as list',
     mosaico: 'View as mosaic',
+    librero: 'View as bookcase',
+    madera: 'Wood',
+    maderaNogal: 'Walnut',
+    maderaRoble: 'Oak',
+    maderaCerezo: 'Cherry',
+    maderaPino: 'Pine',
+    maderaEbano: 'Ebony',
+    maderaBlanca: 'White',
+    decoracion: 'Decoration',
+    decoracionMixta: 'Mixed',
+    decoracionPlantas: 'Plants',
+    decoracionClasica: 'Classic',
+    decoracionAcogedora: 'Cozy',
+    decoracionNinguna: 'None',
+    leido: 'read',
     cargando: 'Loading',
     porFecha: 'Added',
     porTitulo: 'Title',
@@ -262,24 +257,6 @@ export const en: Diccionario = {
     'formato-application/vnd.comicbook+zip': 'Comic'
   },
 
-  colecciones: {
-    anadirObras: 'Add works',
-    titulo: 'Collections',
-    nueva: 'New collection',
-    nombre: 'Collection name',
-    crear: 'Create',
-    cancelar: 'Cancel',
-    renombrar: 'Rename',
-    guardar: 'Save',
-    borrar: 'Delete',
-    borrarPregunta: 'Delete this collection? Its books stay in your library.',
-    vacio: 'You have no collections yet. Create one and add books from their details.',
-    repetido: 'You already have a collection with that name.',
-    sinNombre: 'Give it a name.',
-    verToda: 'Show the whole library',
-    cargando: 'Loading'
-  },
-
   teclas: {
     ArrowUp: 'Up arrow',
     ArrowDown: 'Down arrow',
@@ -311,6 +288,7 @@ export const en: Diccionario = {
     serie: 'Series',
     anadido: 'Added',
     copias: 'Copies',
+    archivoPropio: 'Stored in NB Books',
     copiasValor: 'in the library',
     completar: 'Complete from a catalogue',
     completarAyuda:
@@ -385,27 +363,6 @@ export const en: Diccionario = {
     sinTexto: 'No text'
   },
 
-  libro: {
-    distribucion: 'Reading layout',
-    paginaCentrada: 'Centred page',
-    anchoCompleto: 'Full width',
-    unidadCaracteres: ' characters',
-    familia: 'Typeface',
-    sistema: "The system's",
-    serif: 'Serif',
-    'sans-serif': 'Sans serif',
-    cuerpo: 'Size',
-    interlineado: 'Line spacing',
-    margen: 'Margins',
-    ancho: 'Line width',
-    alineacion: 'Text alignment',
-    'alineacion-izquierda': 'Left',
-    'alineacion-centro': 'Centred',
-    'alineacion-derecha': 'Right',
-    'alineacion-justificado': 'Justified',
-    paginado: 'Turn pages instead of scrolling'
-  },
-
   modo: {
     modos: 'Reading modes',
     kit: 'Accessible reading',
@@ -463,62 +420,6 @@ export const en: Diccionario = {
     lleno: 'The board is full. To keep going, create another one and link it from a column.',
     posicion: 'position',
     en: 'in'
-  },
-  modosDeLectura: {
-    dia: 'Day',
-    sepia: 'Sepia',
-    nocturno: 'Night',
-    altoContraste: 'High contrast',
-    papelMonocromo: 'Monochrome paper',
-    papelAtenuado: 'Dimmed paper'
-  },
-
-  consulta: {
-    consultando: 'Looking up',
-    sinResultados: 'No results for this query.',
-    sinProveedores: 'No lookup providers are available.',
-    fallo: 'The lookup failed.',
-    otraPalabra: 'Another word from the paragraph',
-    permitir: 'Allow this lookup',
-    irAAjustes: 'Open settings',
-    seEnvia: 'What will be sent:',
-    seEnviaDesconocido: 'the text you select',
-    omitidos: 'Left out',
-    'omitido-languageUnsupported': "Does not cover this document's language.",
-    'omitido-networkDisabled': 'Offline mode is on, so nothing went out.',
-    'omitido-networkNotAllowed': 'This destination is not authorised yet.',
-    'omitido-failed': 'Did not answer.',
-    'clase-dictionary': 'Definition',
-    'clase-encyclopedia': 'Encyclopedia',
-    'clase-translation': 'Translation'
-  },
-
-  voz: {
-    controles: 'Read aloud',
-    leer: 'Read aloud',
-    pausar: 'Pause',
-    parar: 'Stop',
-    velocidad: 'Speed',
-    voz: 'Voice',
-    local: 'The voice is the system one and nothing leaves this device.',
-    remota:
-      'The text of each paragraph leaves this device for the service you configured. You can change it in Settings.',
-    vieneDe: 'The narration comes from',
-    loPermitiste: 'You authorised it in Settings.',
-    servicioSinNombre: 'a service you configured',
-    pausarReiniciando: 'Pause',
-    'sin-sintesis': 'This system has no speech synthesis, so reading aloud is not possible here.',
-    'sin-sintetizador':
-      'The system speech synthesiser is missing. Install it with your package manager: on Arch and derivatives, sudo pacman -S speech-dispatcher espeak-ng; on Debian and Ubuntu, sudo apt install speech-dispatcher espeak-ng; on Fedora, sudo dnf install speech-dispatcher espeak-ng. Then reopen the application.',
-    'sin-voces': 'No voice is installed on this system. Install one and open this panel again.',
-    'sin-recursos': 'This machine does not have enough resources for this voice.',
-    lentaEnVivo:
-      'This machine says each paragraph more slowly than it lasts, so live narration will stutter',
-    factorMedido: 'measured factor:',
-    lentaRecomendado: 'What we recommend here is preparing the chapter before listening.',
-    'sin-servicio':
-      'You chose a voice from a service and have not said which one yet. Configure it in Settings, under Voice.',
-    sinSintesis: 'Reading aloud is not possible on this system.'
   },
 
   estudio: {
@@ -600,32 +501,6 @@ export const en: Diccionario = {
     bienvenida: 'Explore titles, authors, series, collections and passages inside your books.'
   },
 
-  importar: {
-    elegirCarpeta: 'Choose folder',
-    elegirArchivos: 'Choose documents',
-    ruta: 'Path',
-    ayuda: 'You can also type it, or drop files onto the window.',
-    copiar: 'Copy into the library',
-    copiarAyuda: 'Without copying, the document stays where it is and is only registered.',
-    importar: 'Add books',
-    trabajando: 'Importing',
-    resultado: 'Result',
-    nuevos: 'new',
-    yaEstaban: 'already there',
-    rechazados: 'rejected',
-    revisados: 'checked',
-    cancelar: 'Cancel',
-    enMarcha: 'Importing. You can keep using the application.',
-    de: 'of',
-    cancelada: 'Import cancelled.',
-    quedoAMedias:
-      'An import was left unfinished. Continuing it duplicates nothing: what already went in is recognised and skipped.',
-    continuar: 'Continue',
-    descartar: 'Dismiss',
-    ultimaImportacion: 'In the last import',
-    seListanLosPrimeros: 'showing the first'
-  },
-
   ajustes: {
     exportarBoton: 'Export the library',
     guardarDiagnostico: 'Save the diagnostics',
@@ -654,9 +529,12 @@ export const en: Diccionario = {
     subrayadoGuardado: 'Underline added',
     trazoGuardado: 'Drawing added',
     marcadorPuesto: 'Bookmark placed',
+    marcadorYaEstaba: 'You already have a bookmark here',
     anotacionEditada: 'Annotation updated',
     anotacionBorrada: 'Annotation deleted',
     importacionTerminada: 'Import finished',
+    telefonoAdelante: '{nombre} is further ahead in this book: {p}%.',
+    irAhi: 'Go there',
     audioRetirado: 'Prepared audio deleted, its voice was retired:',
     importacionAMedias: 'An import was left unfinished. You can continue it from Add books.',
     indiceEncolado: 'The search will be rebuilt. Documents queued:',

@@ -21,38 +21,58 @@ import { COMANDOS } from '../ui/lector/comandos';
 import { DESTINOS } from '../ui/lector/destinos';
 import { MODOS } from '../ui/lector/modos';
 import { type Diccionario, IDIOMAS, type Idioma } from './diccionario';
+import { TEXTOS_DEL_ANIO } from './locales/anio';
+import { TEXTOS_DE_AUDIOLIBROS } from './locales/audiolibros';
 import { ETIQUETAS_DE_COMANDOS } from './locales/comandos';
 import { en } from './locales/en';
 import { es } from './locales/es';
 import { TEXTOS_DE_ESTUDIO } from './locales/estudio';
 import { TEXTOS_DE_IA } from './locales/ia';
+import { TEXTOS_DEL_MUNDO } from './locales/mundo';
+import { TEXTOS_DE_PANELES } from './locales/paneles';
+import { TEXTOS_DE_PRACTICA } from './locales/practica';
 import { pt } from './locales/pt';
 import { TEXTOS_DE_SIGNIFICADO } from './locales/significado';
 
 /**
  * Cada diccionario con los textos que viajan aparte para no entrar en el arranque
- * —los de la IA en Ajustes, los de la búsqueda por significado y los de estudiar con
- * IA—, que tienen que
+ * —los de la IA en Ajustes, los de la búsqueda por significado, los de estudiar con
+ * IA y los de los paneles que se cargan aparte—, que tienen que
  * cumplir lo mismo.
  */
 const DICCIONARIOS: Record<Idioma, Diccionario> = {
   es: {
     ...(es as Diccionario),
+    ...TEXTOS_DE_PANELES.es,
     ia: TEXTOS_DE_IA.es,
     significado: TEXTOS_DE_SIGNIFICADO.es,
-    estudioConIa: TEXTOS_DE_ESTUDIO.es
+    estudioConIa: TEXTOS_DE_ESTUDIO.es,
+    anio: TEXTOS_DEL_ANIO.es,
+    mundo: TEXTOS_DEL_MUNDO.es,
+    practica: TEXTOS_DE_PRACTICA.es,
+    audiolibrosVista: TEXTOS_DE_AUDIOLIBROS.es
   } as Diccionario,
   en: {
     ...en,
+    ...TEXTOS_DE_PANELES.en,
     ia: TEXTOS_DE_IA.en,
     significado: TEXTOS_DE_SIGNIFICADO.en,
-    estudioConIa: TEXTOS_DE_ESTUDIO.en
+    estudioConIa: TEXTOS_DE_ESTUDIO.en,
+    anio: TEXTOS_DEL_ANIO.en,
+    mundo: TEXTOS_DEL_MUNDO.en,
+    practica: TEXTOS_DE_PRACTICA.en,
+    audiolibrosVista: TEXTOS_DE_AUDIOLIBROS.en
   } as Diccionario,
   pt: {
     ...pt,
+    ...TEXTOS_DE_PANELES.pt,
     ia: TEXTOS_DE_IA.pt,
     significado: TEXTOS_DE_SIGNIFICADO.pt,
-    estudioConIa: TEXTOS_DE_ESTUDIO.pt
+    estudioConIa: TEXTOS_DE_ESTUDIO.pt,
+    anio: TEXTOS_DEL_ANIO.pt,
+    mundo: TEXTOS_DEL_MUNDO.pt,
+    practica: TEXTOS_DE_PRACTICA.pt,
+    audiolibrosVista: TEXTOS_DE_AUDIOLIBROS.pt
   } as Diccionario
 };
 
@@ -130,7 +150,9 @@ const IGUALES_A_PROPOSITO: Partial<Record<'en' | 'pt', string[]>> = {
     'carcasa.desplegar',
     'ajustes.vozServidor',
     'ajustes.proposito-model',
-    'voz.prepararTitulo'
+    'voz.prepararTitulo',
+    // «3 de 12» son números y la misma preposición.
+    'practica.cuentaDe'
   ]
 };
 
@@ -179,7 +201,7 @@ describe('lo que la interfaz enumera tiene nombre en todos los idiomas', () => {
 
   it('todo modo de lectura', () => {
     for (const idioma of IDIOMAS) {
-      const nombres = DICCIONARIOS[idioma].modosDeLectura as Record<string, string>;
+      const nombres = TEXTOS_DE_PANELES[idioma].modosDeLectura as Record<string, string>;
       for (const modo of MODOS) {
         expect(nombres[modo.nombre]?.trim(), `${idioma}: ${modo.nombre}`).toBeTruthy();
       }
@@ -203,7 +225,7 @@ describe('lo que la interfaz enumera tiene nombre en todos los idiomas', () => {
     const destinos = new Set(DESTINOS.map((d) => d.destino as string));
 
     expect(Object.keys(ETIQUETAS_DE_COMANDOS.es).sort()).toEqual([...comandos].sort());
-    expect(Object.keys(es.modosDeLectura).sort()).toEqual([...modos].sort());
+    expect(Object.keys(TEXTOS_DE_PANELES.es.modosDeLectura).sort()).toEqual([...modos].sort());
     expect(Object.keys(es.destinos).sort()).toEqual([...destinos].sort());
   });
 });

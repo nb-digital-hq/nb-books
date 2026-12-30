@@ -78,6 +78,9 @@ const FICHA_EDICION: &str = "
       'materias', json((SELECT json_group_array(json_object('id', su.id, 'nombre', su.label))
                      FROM edition_subjects es JOIN subjects su ON su.id = es.subject_id
                     WHERE es.edition_id = x.id)),
+      'nombres', json((SELECT json_group_array(json_object('clave', an.clave, 'une_a', an.une_a))
+                    FROM ajustes_de_nombres an WHERE an.edition_id = x.id)),
+      'largo', (SELECT nullif(count(*), 0) FROM text_chunks t WHERE t.edition_id = x.id),
       'portada', json(CASE WHEN x.cover_path IS NULL THEN 'false' ELSE 'true' END),
       'archivo', json((SELECT json_object('huella', f.content_hash, 'bytes', f.byte_size,
                                      'tipo', f.media_type,
@@ -176,7 +179,11 @@ pub fn pagina(conn: &Connection, dispositivo: &str, desde: i64, limite: u32) -> 
                                                   'facilidad', t.base_ease_factor,
                                                   'vence_en', t.base_due_at,
                                                   'repasada_en', t.base_last_reviewed_at),
-                              'creada_en', t.created_at)
+                              'clase', CASE t.template WHEN 'propia@1' THEN 'propia'
+                                                       WHEN 'vocabulario@1' THEN 'vocabulario'
+                                                       ELSE 'generada' END,
+                              'locator', json(json_extract(t.sources, '$.locators[0]')),
+                              'creada_en', t.created_at, 'editada_en', t.edited_at)
                        FROM study_cards t WHERE t.id = r.clave)
                   WHEN r.entidad = 'repaso' THEN
                     (SELECT json_object('id', g.id, 'tarjeta', g.card_id,

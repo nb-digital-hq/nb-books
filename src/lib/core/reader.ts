@@ -32,6 +32,7 @@ export type ControlDelLector =
   | 'anotaciones'
   | 'ajuste-de-pagina'
   | 'lectura-en-voz-alta'
+  | 'nombres'
   | 'audio';
 
 /**
@@ -63,7 +64,7 @@ export function controlesDelLector(capacidades: ReaderCapabilities): ControlDelL
   // segundo es la narración que trae el propio libro y esto es sintetizar la que
   // no trae. Un escaneado sin OCR se queda sin control, y `motivoSinTexto` dice
   // por qué en lugar de dejar al usuario preguntándoselo.
-  if (capacidades.textExtraction) controles.push('lectura-en-voz-alta');
+  if (capacidades.textExtraction) controles.push('lectura-en-voz-alta', 'nombres');
 
   if (capacidades.synchronizedAudio) controles.push('audio');
 

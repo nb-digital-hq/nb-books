@@ -73,14 +73,8 @@ pub struct Tarjeta {
     pub last_reviewed_at: Option<String>,
 }
 
-/// Cantidad total de tarjetas y cuántas tocan hoy para repasar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(
-    export,
-    export_to = "../../src/lib/bindings/",
-    rename = "StudyCardCounts"
-)]
+/// Cuántas tarjetas hay y cuántas tocan ya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CuentasDeTarjetas {
     pub total: u32,
     pub due: u32,
@@ -207,7 +201,7 @@ fn fuentes(locators: &[Locator]) -> NbResult<String> {
         .map_err(|_| NbError::Internal)
 }
 
-fn leer_fuentes(bruto: &str) -> Vec<Locator> {
+pub(crate) fn leer_fuentes(bruto: &str) -> Vec<Locator> {
     // Una fuente ilegible no tumba la tarjeta: se enseña sin ella, que es lo mismo
     // que no verificable.
     serde_json::from_str::<serde_json::Value>(bruto)
@@ -272,6 +266,131 @@ pub fn guardar_tarjetas_de(
     }
     let ids = guardar(conn, nuevas, |_| Ok(plantilla.to_owned()))?;
     Ok(u32::try_from(ids.len()).unwrap_or(u32::MAX))
+}
+
+/// La plantilla de las tarjetas que escribe la persona. No hay instrucción detrás:
+/// dice que **no** las generó nadie más.
+pub const PLANTILLA_PROPIA: &str = "propia@1";
+
+/// La procedencia de las tarjetas que escribe la persona.
+pub const PROVEEDOR_PROPIO: &str = "propia";
+
+/// Una tarjeta escrita a mano.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/", rename = "OwnStudyCard")]
+pub struct TarjetaPropia {
+    /// El libro del que habla. Toda tarjeta es de uno.
+    pub edition_id: String,
+    pub front: String,
+    pub back: String,
+    pub options: Option<Vec<String>>,
+    pub correct: Option<u32>,
+    /// El pasaje del que sale, si se hizo desde uno.
+    pub source: Option<Locator>,
+}
+
+/// Guarda una tarjeta escrita a mano y la devuelve.
+///
+/// # Errors
+///
+/// Los de [`guardar_tarjetas`].
+pub fn crear_propia(conn: &mut Connection, propia: TarjetaPropia) -> NbResult<Tarjeta> {
+    let nueva = NuevaTarjeta {
+        edition_id: propia.edition_id,
+        front: propia.front,
+        back: propia.back,
+        options: propia.options,
+        correct: propia.correct,
+        sources: propia.source.into_iter().collect(),
+        provider: PROVEEDOR_PROPIO.to_owned(),
+        template_id: String::new(),
+        template_version: 0,
+    };
+    let id = guardar(conn, &[nueva], |_| Ok(PLANTILLA_PROPIA.to_owned()))?
+        .into_iter()
+        .next()
+        .ok_or(NbError::StorageFailure)?;
+    tarjeta(conn, &id)
+}
+
+/// Lo que un teléfono dice de una tarjeta propia, ya con su identificador.
+pub(crate) struct PropiaDeLejos<'a> {
+    pub id: &'a str,
+    pub creada_en: &'a str,
+    pub editada_en: Option<&'a str>,
+    pub tarjeta: &'a TarjetaPropia,
+}
+
+/// Aplica una tarjeta propia que llega de un teléfono, dentro de su transacción.
+/// Falso si no cumple las reglas o si ese identificador es de una que no es propia.
+///
+/// Recibirla dos veces no cambia nada, y de dos ediciones queda la última.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la escritura falla.
+pub(crate) fn aplicar_propia(conn: &Connection, lejos: &PropiaDeLejos<'_>) -> NbResult<bool> {
+    let t = lejos.tarjeta;
+    let Ok(choices) = eleccion(t.options.as_ref(), t.correct) else {
+        return Ok(false);
+    };
+    let kind = if choices.is_some() {
+        "question"
+    } else {
+        "flashcard"
+    };
+    let (Ok(front), Ok(back)) = (campo(&t.front, false), campo(&t.back, kind == "question")) else {
+        return Ok(false);
+    };
+    if kind == "flashcard" && normalizar(&front) == normalizar(&back) {
+        return Ok(false);
+    }
+    let previa: Option<(String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT template, kind, edited_at FROM study_cards WHERE id = ?1",
+            [lejos.id],
+            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| fallo(&e))?;
+    match previa {
+        None => {
+            let fuente: Vec<Locator> = t.source.iter().cloned().collect();
+            conn.execute(
+                "INSERT INTO study_cards (id, edition_id, kind, front, back, choices, sources, provider,
+                                          template, edited_at, created_at, due_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                rusqlite::params![
+                    lejos.id,
+                    t.edition_id,
+                    kind,
+                    front,
+                    back,
+                    choices,
+                    fuentes(&fuente)?,
+                    PROVEEDOR_PROPIO,
+                    PLANTILLA_PROPIA,
+                    lejos.editada_en,
+                    lejos.creada_en,
+                ],
+            )
+            .map_err(|e| fallo(&e))?;
+            Ok(true)
+        }
+        Some((plantilla, clase, _)) if plantilla != PLANTILLA_PROPIA || clase != kind => Ok(false),
+        Some((_, _, editada)) => {
+            if lejos.editada_en > editada.as_deref() {
+                conn.execute(
+                    "UPDATE study_cards SET front = ?2, back = ?3, choices = ?4, edited_at = ?5
+                      WHERE id = ?1",
+                    rusqlite::params![lejos.id, front, back, choices, lejos.editada_en],
+                )
+                .map_err(|e| fallo(&e))?;
+            }
+            Ok(true)
+        }
+    }
 }
 
 fn guardar(

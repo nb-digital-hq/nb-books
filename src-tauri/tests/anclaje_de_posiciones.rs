@@ -36,6 +36,8 @@ const TABLAS_QUE_ANCLAN: &[&str] = &[
     // El audio preparado ancla por fragmento para poder seguir el texto mientras
     // suena.
     "audio_marks",
+    // Y por dónde se va escuchando cada audiolibro.
+    "audio_listening",
 ];
 
 /// Columnas numéricas admitidas en esas tablas.
@@ -50,6 +52,10 @@ const NUMERICAS_ADMITIDAS: &[(&str, &str)] = &[
     ("audio_marks", "start_ms"),
     ("audio_marks", "end_ms"),
     ("audio_marks", "ordinal"),
+    // Lo mismo: el instante dentro del audio, con el `anchor` al lado. Y si se
+    // llegó al final.
+    ("audio_listening", "position_ms"),
+    ("audio_listening", "finished"),
     // Parámetros de repaso espaciado: intervalo en días, factor de facilidad
     // y recuento de repasos. No tienen nada que ver con la posición de lectura.
     ("study_cards", "interval_days"),

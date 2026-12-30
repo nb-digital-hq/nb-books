@@ -21,14 +21,18 @@
 -->
 <script lang="ts">
   import { fondoFiltrado } from './fondo';
+  import { ponerMarcador } from './marcador';
   import { tituloDeEntrada } from './titulosPagina';
   import { MODOS as MODOS_DE_LECTURA, modoPorNombre, siguienteModo } from './modos';
   import { codigoDeError, idioma, mensajeDeError, textos } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import { TEXTOS_DEL_LECTOR } from '$lib/i18n/locales/lector';
   import { ETIQUETAS_DE_COMANDOS } from '$lib/i18n/locales/comandos';
   import { readingPace } from '$core/ipc/lector';
   import { mobileReleaseControl, readerPublishState } from '$core/ipc/movil';
-  import type { ReadingPace } from '$lib/bindings';
+  import type { AudioMark, ReadingPace } from '$lib/bindings';
+  import { arrastrable } from '../narrador/arrastre';
+  import { leerEscenario } from '../narrador/aspecto';
   import { queda } from './ritmo';
   import {
     type DatosDePosicion,
@@ -37,6 +41,7 @@
   } from './detalle-de-posicion';
   import { textoDeQueda } from './texto-de-ritmo';
   import { narrador } from '$lib/voz';
+  import type { ReproductorDePreparado } from '$lib/voz/reproductor.svelte';
   import { tick, untrack } from 'svelte';
 
   import type {
@@ -51,7 +56,6 @@
 
   import {
     createAnnotation,
-    createBookmark,
     locatorForSelection,
     type LookupOutcome,
     lookupSelection,
@@ -61,7 +65,10 @@
     setFullscreen,
     textLayer
   } from '$core/ipc';
-  import { Button, Icon, IconButton, notificar } from '$ui';
+  import Button from '../Button.svelte';
+  import Icon from '../Icon.svelte';
+  import IconButton from '../IconButton.svelte';
+  import { notificar } from '../avisos.svelte';
 
   import {
     atajoLegible,
@@ -75,7 +82,7 @@
     type PanelDelLector,
     type Pulsacion
   } from './comandos';
-  import { anuncioDePosicion, hayPosicion, posicionDe } from './posicion';
+  import { anuncioDePosicion, hayPosicion, indiceDeEntrada, posicionDe } from './posicion';
   import {
     anotacionesDelCapitulo,
     desplazamientoDe,
@@ -86,6 +93,7 @@
   import {
     aplicar,
     type Bloque,
+    antesDeLaCita,
     citaSeleccionada,
     seleccionarLibre,
     type Efecto,
@@ -94,6 +102,7 @@
     seleccion,
     zonasVisibles
   } from './estado';
+  import { sinAncla } from './capitulo';
   import { type EstadoDeConsulta, terminoInicial } from './consulta';
   import { COMPOSICION_POR_DEFECTO, type Composicion, cuerpoSiguiente } from './libro';
   import ReadingSurface from './ReadingSurface.svelte';
@@ -214,6 +223,11 @@
      * narración del propio libro-, o nulo. Se resalta su bloque como el de la voz.
      */
     sonandoEn?: Locator | null;
+    /** Lo que suena ese audio, para el narrador en pantalla. */
+    audio?: ReproductorDePreparado | null;
+    /** El narrador en pantalla, tal como se guarda. */
+    escenario?: string;
+    alCambiarEscenario?: (nuevo: string) => void;
     /** Textos. Se traducen. */
     etiquetas?: Readonly<Record<string, string>>;
     /**
@@ -251,6 +265,9 @@
     alMoverse,
     alCambiarPosicion,
     sonandoEn = null,
+    audio = null,
+    escenario = '',
+    alCambiarEscenario,
     etiquetas,
     controladoDesde = null,
     conBarraInferior = false
@@ -280,7 +297,7 @@
   // `sesion` aquí capturaría solo su primer valor, y abrir otro documento
   // dejaría la posición del anterior.
   let estado = $state(estadoInicial(sesionInicial()));
-  let contenido = $state<Rendered | null>(null);
+  let contenido = $state.raw<Rendered | null>(null);
   let tamano = $state<PageSize | null>(null);
   let capa = $state<TextLayer | null>(null);
   let fallo = $state<string | null>(null);
@@ -366,7 +383,7 @@
       (id === 'dividir' && dividido) ||
       (id === 'trazo' && estado.dibujando) ||
       (id === 'pantalla-completa' && estado.pantallaCompleta);
-    const funcionando = id === 'voz' && narrador.estado.estado !== 'parada';
+    const funcionando = id === 'voz' && vozAqui !== 'parada';
     return { abierto: panelAbierto, esModo: MODOS.includes(id), elegido, funcionando };
   }
 
@@ -408,6 +425,8 @@
    * vuelve a correr hasta que cambian de verdad.
    */
   const bloquesParaNarrar = $derived(estado.bloques);
+  /** Un PDF: el texto son renglones sobre una imagen, no párrafos. */
+  const paginasFijas = $derived(contenido?.kind === 'image');
   const locatorParaNarrar = $derived(estado.locator);
 
   /*
@@ -415,10 +434,41 @@
    * —hay una salida de audio—, así que el lector no lo posee: le dice qué tiene
    * delante y él decide. Cambiar de documento le hace callar, que es lo que hay
    * que hacer con una voz que estaba diciendo un texto que ya no está.
+   *
+   * Con dos libros a la vista, la voz tiene **un dueño**: si los dos le dictaran su
+   * texto se la quitarían sin parar, y los dos se moverían con un párrafo ajeno.
    */
+  const quienSoy = $derived(conBarraInferior ? sesion.fileId : `${sesion.fileId}|2`);
+  const vozAqui = $derived(narrador.documento === quienSoy ? narrador.estado.estado : 'parada');
+  let dictado: string | null = null;
+
+  function dictar(): void {
+    dictado = quienSoy;
+    narrador.registrar(bloquesParaNarrar, locatorParaNarrar, quienSoy, sesion.language, {
+      corridos: paginasFijas,
+      alAcabar: () => {
+        const siguiente = vecino(1);
+        if (siguiente) void irA(siguiente);
+        return siguiente !== null;
+      }
+    });
+  }
+
   $effect(() => {
-    narrador.registrar(bloquesParaNarrar, locatorParaNarrar, sesion.fileId, sesion.language);
+    void [bloquesParaNarrar, locatorParaNarrar, paginasFijas, quienSoy, sesion.language];
+    const [solo, manda] = [!dividido, activo];
+    untrack(() => {
+      const mia = narrador.documento === quienSoy || narrador.documento === dictado;
+      const libre = manda && narrador.estado.estado === 'parada';
+      if (solo || mia || libre) dictar();
+    });
   });
+
+  /** Empieza, pausa o sigue la voz. La que habla se pausa antes de cambiar de libro. */
+  export function narrar(): void {
+    if (vozAqui === 'parada' && narrador.estado.estado !== 'hablando') dictar();
+    narrador.alternar(bloqueParaNarrar());
+  }
 
   /** Índice plano del documento, para navegar por él con el teclado. */
   const indice = $derived(sesion.navigation.entries);
@@ -541,6 +591,71 @@
    * de él no se vuelve a calcular hasta que cambia de verdad el capítulo.
    */
   const capituloActual = $derived(estado.locator.href);
+
+  const elNarrador = $derived(leerEscenario(escenario));
+  /** Sale con la voz y se va con ella: sin nada que leer, el libro entero. */
+  const conNarrador = $derived(
+    elNarrador.visible && activo && !dividido && (vozAqui !== 'parada' || Boolean(audio?.preparado))
+  );
+
+  /** Lo que se dice, venga de la voz en vivo o de un audio preparado. */
+  const fraseQueSuena = $derived.by(() => {
+    if (vozAqui !== 'parada') return narrador.frase;
+    const marcas = audio?.preparado?.marks;
+    const marca = marcas?.[audio?.marca ?? -1];
+    return marca ? textoDeLaMarca(marca, marcas?.[(audio?.marca ?? 0) + 1]) : '';
+  });
+
+  let estabaEnPausa = false;
+  $effect(() => {
+    const enPausa = vozAqui === 'pausada' || Boolean(audio?.preparado && !audio.sonando);
+    if (estabaEnPausa && !enPausa) untrack(() => superficie?.volverALaVoz());
+    estabaEnPausa = enPausa;
+  });
+
+  /**
+   * En una esquina el texto rodea al narrador. En un PDF la página es una imagen y no se
+   * puede recolocar: ahí se queda en el margen, del lado que se eligió.
+   */
+  const enEsquina = $derived(conNarrador && elNarrador.colocacion === 'cuadro');
+  const flotando = $derived(enEsquina && contenido?.kind === 'markup');
+  let [anchoDelNarrador, altoDelNarrador] = $state([0, 0]);
+  /** Lo que lo separa del borde y del texto. */
+  const aire = $derived.by(() => {
+    void anchoDelNarrador;
+    const suyo = cajaDeLectura?.querySelector('.nb-lectura-narrador');
+    return suyo ? Number.parseFloat(getComputedStyle(suyo).marginLeft) || 0 : 0;
+  });
+  const huecoDelNarrador = $derived(
+    flotando && anchoDelNarrador
+      ? {
+          arriba: elNarrador.esquina.startsWith('arriba'),
+          derecha: elNarrador.esquina.endsWith('derecha'),
+          ancho: anchoDelNarrador + aire * 2,
+          alto: altoDelNarrador + aire * 2
+        }
+      : null
+  );
+
+  /** Arrastrado, se queda en la esquina más cercana. */
+  const arrastreDelNarrador = $derived(
+    enEsquina &&
+      arrastrable(
+        () => cajaDeLectura,
+        (esquina) => {
+          if (esquina !== elNarrador.esquina)
+            alCambiarEscenario?.(JSON.stringify({ ...elNarrador, esquina }));
+        }
+      )
+  );
+  let cajaDeLectura = $state<HTMLElement | null>(null);
+
+  function textoDeLaMarca(marca: AudioMark, siguiente: AudioMark | undefined): string {
+    const desde = desplazamientoDe(marca.locator, capituloActual);
+    if (desde === null) return '';
+    const hasta = siguiente ? desplazamientoDe(siguiente.locator, capituloActual) : null;
+    return superficie?.textoEntre(desde, hasta) ?? '';
+  }
   const tituloDeLectura = $derived(
     sesion.mediaType === 'application/epub+zip'
       ? (sesion.navigation.entries.find((entrada) => entrada.locator.href === capituloActual)
@@ -557,7 +672,10 @@
    * cambia lo que hay que pintar. No dependen de la composición: mover el cuerpo
    * de letra no mueve un carácter de sitio dentro del texto.
    */
-  const marcasDelCapitulo = $derived(anotacionesDelCapitulo(anotaciones, capituloActual));
+  const paginaActual = $derived(estado.locator.locations.position ?? null);
+  const marcasDelCapitulo = $derived(
+    anotacionesDelCapitulo(anotaciones, capituloActual, paginaActual)
+  );
 
   /*
    * Los puntos: los marcadores del capítulo y el separador.
@@ -641,7 +759,9 @@
   // dentro de `irA` ocurre ya fuera del rastreo, así que este efecto solo
   // depende de `objetivo`, que es lo que se quiere.
   $effect(() => {
-    if (objetivo) void irA(objetivo);
+    const destino = objetivo;
+    if (!destino) return;
+    untrack(() => void (vaConElAudio(destino) ? acompanar(destino) : irA(destino)));
   });
 
   // El campo de la nota recibe el foco al abrirse: si no, escribir exigiría
@@ -761,14 +881,39 @@
    * pasaba por `salir` y la posición de los últimos segundos se perdía.
    */
   export async function guardarPosicion(): Promise<void> {
-    const cita = superficie?.citaActual() ?? null;
-    if (cita) await anotarDondeSeQuedo(cita);
+    const aqui = superficie?.citaActual() ?? null;
+    if (aqui) await anotarDondeSeQuedo(aqui.cita, aqui.antes, aqui.alFinal);
     else await saveProgress(sesion.fileId, estado.locator).catch(() => {});
+  }
+
+  /** Cuántas veces se ha movido la lectura. No se pinta: solo se compara. */
+  let saltos = 0;
+
+  /** Si es la frase que suena ahora, dentro del capítulo que ya se ve. */
+  function vaConElAudio(destino: Locator): boolean {
+    const suena = audio?.preparado?.marks[audio.marca]?.locator;
+    return (
+      suena?.href === destino.href &&
+      suena.href === estado.locator.href &&
+      suena.locations.fragments?.[0] === destino.locations.fragments?.[0]
+    );
+  }
+
+  /**
+   * Apunta por dónde va el audio. No vuelve a pintar el capítulo: a la frase ya la sigue la
+   * superficie, y colocarlo otra vez en cada una lo haría saltar.
+   */
+  async function acompanar(destino: Locator) {
+    estado = { ...estado, locator: destino };
+    await saveProgress(sesion.fileId, destino).catch((error: unknown) => {
+      fallo = mensajeDeError(error);
+    });
   }
 
   /** Mueve la lectura a un locator y lo deja apuntado en el progreso. */
   async function irA(destino: Locator) {
     fallo = null;
+    saltos += 1;
     try {
       await saveProgress(sesion.fileId, destino);
     } catch (error) {
@@ -808,7 +953,7 @@
           return;
 
         case 'anotar': {
-          const ancla = await locatorForSelection(sesion.fileId, efecto.cita);
+          const ancla = await locatorForSelection(sesion.fileId, efecto.cita, efecto.antes);
           await createAnnotation(sesion.editionId, efecto.clase, efecto.cuerpo, ancla);
           alAnotar?.();
           // Se confirma porque **no se ve**: la anotación se guarda en un panel
@@ -832,11 +977,12 @@
           return;
         }
 
-        case 'marcador':
-          await createBookmark(sesion.fileId);
+        case 'marcador': {
+          const cual = await ponerMarcador(sesion.fileId);
           alAnotar?.();
-          notificar.exito(avisos().marcadorPuesto);
+          notificar.exito(avisos()[cual]);
           return;
+        }
 
         case 'donde-estoy':
           anunciarDondeEstoy();
@@ -916,9 +1062,18 @@
       );
   });
 
+  /** Si detrás de este capítulo no hay más. Uno puede tener varias entradas en el índice. */
+  function enElUltimo(): boolean {
+    // Un documento de páginas tiene un solo recurso: ahí la última es la última página.
+    if (typeof estado.locator.locations.position === 'number') return vecino(1) === null;
+    const suyo = sinAncla(capituloActual);
+    const ultima = indice.findLastIndex((e) => sinAncla(e.locator.href) === suyo);
+    return ultima >= 0 && ultima === indice.length - 1;
+  }
+
   /** Entrada del índice contigua a la posición actual. */
   function vecino(direccion: 1 | -1): Locator | null {
-    const actual = indice.findIndex((e) => e.locator.href === estado.locator.href);
+    const actual = indiceDeEntrada(indice, estado.locator);
     const siguiente = (actual < 0 ? 0 : actual) + direccion;
     return indice[siguiente]?.locator ?? null;
   }
@@ -986,9 +1141,20 @@
    * Un fallo aquí no interrumpe la lectura: desplazarse tiene que seguir
    * funcionando aunque no se pueda apuntar dónde se llegó.
    */
-  async function anotarDondeSeQuedo(cita: string) {
+  async function anotarDondeSeQuedo(cita: string, antes: string, alFinal: boolean) {
+    const salto = saltos;
     try {
-      const ancla = await locatorForSelection(sesion.fileId, cita);
+      let ancla = await locatorForSelection(sesion.fileId, cita, antes);
+      // Se saltó a otro sitio mientras tanto, o el párrafo se repite en otro
+      // capítulo y se ancló allí: la página enseñaría uno y se apuntaría otro.
+      if (salto !== saltos || sinAncla(ancla.href) !== sinAncla(capituloActual)) return;
+      // En un PDF todo es el mismo recurso: lo que dice si es otro sitio es la página.
+      const [suya, vista] = [ancla.locations.position, estado.locator.locations.position];
+      if (typeof suya === 'number' && typeof vista === 'number' && suya !== vista) return;
+      // La cita dice dónde empieza el último párrafo. Con su final a la vista está todo
+      // leído, y en un relato corto ese párrafo es más de un 1 %: no llegaba a terminado.
+      if (alFinal && enElUltimo())
+        ancla = { ...ancla, locations: { ...ancla.locations, totalProgression: 1 } };
       estado = { ...estado, locator: ancla };
       await saveProgress(sesion.fileId, ancla);
     } catch {
@@ -1020,10 +1186,11 @@
     const transicion = aplicar(estado, comando);
     // Salir con el estado intacto significa que no quedaba nada interno que
     // cerrar —ni panel, ni selección, ni nota a medias—, así que el comando
-    // sale del lector. Se apunta la posición antes: cerrar sin apuntarla
-    // devuelve al usuario unos párrafos más atrás de donde lo dejó.
+    // sale del lector. Se apunta la posición antes, y igual que la cruz: la frase
+    // que se ve, no el último locator en reposo, que tras desplazarse puede ir
+    // unos párrafos por detrás. Escape y la cruz son la misma salida.
     if (transicion.estado === estado && comando.id === 'salir') {
-      void saveProgress(sesion.fileId, estado.locator)
+      void guardarPosicion()
         .catch(() => {
           // Guardado por el runtime o no, salir no se puede quedar bloqueado.
         })
@@ -1142,12 +1309,19 @@
       alComponer?.('cuerpo', cuerpoSiguiente(composicion.cuerpo, direccion));
       return comandoRemoto(direccion === 1 ? 'acercar' : 'alejar');
     }
+    // Terminar la voz quita también al narrador; `voz` solo pausa.
+    if (id === 'cerrar-voz') {
+      narrador.parar();
+      audio?.parar();
+      return;
+    }
     const comando = comandosDisponibles(sesion.capabilities).find((c) => c.id === id);
     if (!comando) return;
     // La tecla de la voz abre su panel para elegir voz y velocidad; el mando no
     // ve el panel, así que hace lo que hace su botón: empezar, pausar o seguir.
     if (id === 'voz') {
-      narrador.alternar(bloqueParaNarrar());
+      if (audio?.preparado && vozAqui === 'parada') audio.alternar();
+      else narrar();
       return;
     }
     if (comando.necesitaSeleccion && rango === null) return;
@@ -1189,6 +1363,12 @@
     }
   }
 
+  /** La voz, venga de la narración en vivo o de un audio preparado. */
+  const vozQueSeOye = $derived.by(() => {
+    if (vozAqui !== 'parada' || !audio?.preparado) return vozAqui;
+    return audio.sonando ? 'hablando' : 'pausada';
+  });
+
   // Dónde está el lector, para el teléfono que lo maneja. Solo la mitad que
   // recibe el teclado: con la vista dividida, el teléfono maneja esa.
   $effect(() => {
@@ -1204,7 +1384,7 @@
       capitulosTotales: posicion.capitulosTotales,
       paginado: Boolean(composicion?.paginado),
       avance: velocidadDeAvance,
-      voz: narrador.estado.estado,
+      voz: vozQueSeOye,
       fondoSonoro: false,
       modo: composicion?.modo ?? 'dia',
       inmersivo: estado.inmersivo
@@ -1253,7 +1433,7 @@
     const cita = citaSeleccionada(estado);
     if (!cita) return { locator: estado.locator, seleccion: null };
     try {
-      const locator = await locatorForSelection(sesion.fileId, cita);
+      const locator = await locatorForSelection(sesion.fileId, cita, antesDeLaCita(estado));
       return { locator: estado.locator, seleccion: { locator, texto: cita } };
     } catch {
       return { locator: estado.locator, seleccion: null };
@@ -1268,6 +1448,11 @@
    * pasando es empezar por el principio del capítulo: pedir que te lean en la
    * página doce y volver a la uno no se parece a nada que haga un libro.
    */
+  /** Si el texto se recoloca. En un PDF o un cómic la página es una imagen. */
+  export function fluye(): boolean {
+    return !paginasFijas;
+  }
+
   export function bloqueParaNarrar(): number {
     if (estado.cursor >= 0) return estado.cursor;
     return superficie?.bloqueParaNarrar() ?? 0;
@@ -1386,39 +1571,69 @@
     <p class="nb-fallo" role="alert">{fallo}</p>
   {/if}
 
-  <ReadingSurface
-    bind:this={superficie}
-    {contenido}
-    {tamano}
-    {capa}
-    cursor={estado.cursor}
-    narrado={narrador.estado.bloque}
-    sonando={sonandoEn ? desplazamientoDe(sonandoEn, capituloActual) : null}
-    rango={estado.libre ? null : rango}
-    zoom={estado.zoom ?? 1}
-    {composicion}
-    {direccionPase}
-    alAnimarPase={() => (direccionPase = null)}
-    anotaciones={marcasDelCapitulo}
-    puntos={puntosDelCapitulo}
-    tinta={tintaDelCapituloActual}
-    dibujando={estado.dibujando}
-    alDibujar={(cita, tinta) => void guardarTrazo(cita, tinta)}
-    {alSenalarMarca}
-    {alColocarMarcas}
-    alCambiarBloques={(bloques: Bloque[]) => (estado = { ...estado, bloques })}
-    alDesplazarse={(cita) => void anotarDondeSeQuedo(cita)}
-    alSeleccionarTexto={(desde, hasta, texto) =>
-      (estado = seleccionarLibre(estado, desde, hasta, texto))}
-    alTocar={(zona) => {
-      // Las tres zonas hacen lo mismo que tres comandos que ya existen, y por
-      // eso se despachan por su atajo en lugar de duplicar el efecto aquí: si
-      // el comando cambia, la zona cambia con él y no se quedan discrepando.
-      if (zona === 'izquierda') despachar(pulsacionDe('pagina-anterior'));
-      else if (zona === 'derecha') despachar(pulsacionDe('pagina-siguiente'));
-      else despachar(pulsacionDe('inmersion'));
-    }}
-  />
+  <div
+    class="nb-lectura"
+    bind:this={cajaDeLectura}
+    data-narrador={conNarrador ? elNarrador.colocacion : undefined}
+    data-esquina={enEsquina ? elNarrador.esquina : undefined}
+    data-flotando={flotando || undefined}
+  >
+    <ReadingSurface
+      bind:this={superficie}
+      {contenido}
+      {tamano}
+      {capa}
+      cursor={estado.cursor}
+      narrado={vozAqui === 'parada' ? -1 : narrador.parrafo}
+      frase={fraseQueSuena}
+      hueco={huecoDelNarrador}
+      sonando={sonandoEn ? desplazamientoDe(sonandoEn, capituloActual) : null}
+      rango={estado.libre ? null : rango}
+      zoom={estado.zoom ?? 1}
+      {composicion}
+      {direccionPase}
+      alAnimarPase={() => (direccionPase = null)}
+      anotaciones={marcasDelCapitulo}
+      puntos={puntosDelCapitulo}
+      tinta={tintaDelCapituloActual}
+      dibujando={estado.dibujando}
+      alDibujar={(cita, tinta) => void guardarTrazo(cita, tinta)}
+      {alSenalarMarca}
+      {alColocarMarcas}
+      alCambiarBloques={(bloques: Bloque[]) => (estado = { ...estado, bloques })}
+      alDesplazarse={(...aqui) => void anotarDondeSeQuedo(...aqui)}
+      alSeleccionarTexto={(desde, hasta, texto, antes) =>
+        (estado = seleccionarLibre(estado, desde, hasta, texto, antes))}
+      alTocar={(zona) => {
+        // Las tres zonas hacen lo mismo que tres comandos que ya existen, y por
+        // eso se despachan por su atajo en lugar de duplicar el efecto aquí: si
+        // el comando cambia, la zona cambia con él y no se quedan discrepando.
+        if (zona === 'izquierda') despachar(pulsacionDe('pagina-anterior'));
+        else if (zona === 'derecha') despachar(pulsacionDe('pagina-siguiente'));
+        else despachar(pulsacionDe('inmersion'));
+      }}
+    />
+    {#if conNarrador}
+      <div
+        class="nb-lectura-narrador"
+        data-tamano={elNarrador.tamano}
+        data-globo={elNarrador.globo || undefined}
+        role="presentation"
+        bind:offsetWidth={anchoDelNarrador}
+        bind:offsetHeight={altoDelNarrador}
+        {@attach arrastreDelNarrador}
+      >
+        {#await import('../narrador/NarradorDelLector.svelte') then { default: ElNarrador }}
+          <ElNarrador
+            escenario={elNarrador}
+            editionId={sesion.editionId}
+            {audio}
+            frase={fraseQueSuena}
+          />
+        {/await}
+      </div>
+    {/if}
+  </div>
 
   {#if !conBarraInferior && zonasVisibles(estado).banner && hayPosicion(posicion)}
     <div class="nb-posicion">
@@ -1473,7 +1688,7 @@
         <span class="nb-posicion-dato nb-posicion-cifra">{posicion.porcentaje} %</span>
       {/if}
       <Button variante="secundario" onclick={() => despachar(pulsacionDe('inmersion'))}>
-        {textos().barraLectura.salirInmersion}
+        {TEXTOS_DE_PANELES[idioma()].barraLectura.salirInmersion}
       </Button>
     </div>
   {/if}
@@ -1563,6 +1778,109 @@
     z-index: -1;
     background: var(--nb-libro-fondo-filtrado, var(--m3c-surface-container-low));
     pointer-events: none;
+  }
+
+  /* El libro y, si sale, el narrador a su lado: nunca encima del texto. */
+  .nb-lectura {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 0;
+    container-type: size;
+  }
+
+  .nb-lectura[data-narrador='derecha'] {
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 44%);
+  }
+
+  .nb-lectura[data-narrador='izquierda'] {
+    grid-template-columns: minmax(17rem, 44%) minmax(0, 1fr);
+  }
+
+  .nb-lectura[data-narrador='izquierda'] .nb-lectura-narrador {
+    order: -1;
+  }
+
+  /* En una esquina. Sin nada que lo rodee, en su propia franja y del lado elegido. */
+  .nb-lectura[data-narrador='cuadro']:not([data-flotando]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .nb-lectura[data-narrador='cuadro'][data-esquina$='izquierda']:not([data-flotando]) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .nb-lectura[data-esquina$='izquierda']:not([data-flotando]) .nb-lectura-narrador {
+    order: -1;
+  }
+
+  .nb-lectura-narrador {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nb-lectura[data-narrador='completa'] .nb-lectura-narrador {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+  }
+
+  .nb-lectura[data-narrador='cuadro'] .nb-lectura-narrador {
+    --ancho: min(18rem, 46cqw);
+    --globo: 0rem;
+    box-sizing: border-box;
+    align-self: end;
+    width: var(--ancho);
+    height: min(calc(var(--ancho) * 0.74 + var(--globo)), 70cqh);
+    margin: var(--nb-space-4);
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    border: 2px solid var(--m3c-outline);
+    border-radius: var(--nb-radius-md);
+    background: var(--m3c-surface-container-lowest);
+    box-shadow: var(--m3-elevation-3);
+  }
+
+  .nb-lectura .nb-lectura-narrador[data-tamano='pequeno'] {
+    --ancho: min(13rem, 38cqw);
+  }
+
+  .nb-lectura .nb-lectura-narrador[data-tamano='grande'] {
+    --ancho: min(25rem, 56cqw);
+  }
+
+  /* Dos renglones para lo que dice, más un poco de aire. */
+  .nb-lectura .nb-lectura-narrador[data-globo] {
+    --globo: 3.75rem;
+  }
+
+  .nb-lectura[data-esquina^='arriba'] .nb-lectura-narrador {
+    align-self: start;
+  }
+
+  .nb-lectura[data-flotando] .nb-lectura-narrador {
+    position: absolute;
+    z-index: 4;
+    inset: auto 0 0 auto;
+  }
+
+  .nb-lectura[data-flotando][data-esquina='abajo-izquierda'] .nb-lectura-narrador {
+    inset: auto auto 0 0;
+  }
+
+  .nb-lectura[data-flotando][data-esquina='arriba-derecha'] .nb-lectura-narrador {
+    inset: 0 0 auto auto;
+  }
+
+  .nb-lectura[data-flotando][data-esquina='arriba-izquierda'] .nb-lectura-narrador {
+    inset: 0 auto auto 0;
+  }
+
+  .nb-lectura :global(.nb-lectura-narrador[data-arrastrando]) {
+    cursor: grabbing;
+    opacity: 0.85;
   }
 
   /*

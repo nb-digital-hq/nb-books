@@ -32,14 +32,13 @@ carcasa y ritmo visual, junto con NB Hub para el marco de ventana y Ajustes. Las
 - La navegación agrupa Explorar, Tu biblioteca y Experiencias con rótulos de 12 px y destinos de 44 px.
   Ajustes permanece al pie; en el riel automático se conserva pantalla completa y se oculta solo la acción
   de contraer. La barra reserva el mismo espacio estable de desplazamiento que Sound.
-- El índice de Ajustes muestra las seis categorías comunes a la suite, en este orden: Biblioteca, Apariencia,
-  NB Hub, Atajos, Privacidad y Acerca de. Biblioteca es la categoría de dominio y reúne las raíces, las
-  sugerencias, las copias automáticas, la exportación y el borrado, el índice de búsqueda, la voz y la
-  inteligencia artificial. Apariencia incluye accesibilidad, idioma y seguir en la bandeja al cerrar.
-  NB Hub incluye los teléfonos vinculados. Privacidad reúne los servicios en línea y los permisos por
-  función. Acerca de concentra la identidad del producto, las actualizaciones, el diagnóstico y los avisos
-  legales en un diálogo. Un aviso puede llevar a una sección concreta (permisos, voz, diagnóstico): se abre
-  su categoría y la sección se trae a la vista.
+- El índice de Ajustes tiene una entrada por tema, como NB Sound, en este orden: Biblioteca (raíces y
+  sugerencias en Inicio), Almacenamiento (copias, exportación y borrado), Búsqueda (índice), Voz y
+  audiolibros, Inteligencia artificial, Apariencia (idioma, temas, tipografía y seguir en la bandeja al cerrar),
+  Accesibilidad (alto contraste y movimiento reducido), NB Hub, Dispositivos (teléfonos vinculados), Atajos, Privacidad (servicios en línea y permisos
+  por función) y Acerca de (identidad, actualizaciones, diagnóstico y avisos legales en un diálogo). Cada
+  entrada abre su propia página, que empieza arriba. Un aviso puede llevar a una sección concreta
+  (permisos, voz, diagnóstico): se abre su entrada y, si comparte página, la sección se trae a la vista.
 - Con NB Hub vinculado (la copia la instaló NB Hub, o hay autorizaciones recordadas con el enlace local
   disponible), las copias automáticas, los modelos de IA y los teléfonos muestran «Gestionado en NB Hub» en
   lugar de sus controles. Sin NB Hub, NB Books los gestiona por su cuenta como siempre.
@@ -126,7 +125,7 @@ fija aquí y se hace cumplir con componentes compartidos, no con disciplina.
 | Acciones destructivas | Separadas del resto, y nunca la primera del grupo                                                         |
 | Paneles               | Siempre a la derecha, siempre con título, siempre cerrables con Escape. Los menús, debajo de su control   |
 | Listas y tablas       | Misma altura de fila, misma densidad, mismo comportamiento de selección y de teclado                      |
-| Reproductores         | Mismo orden de controles y mismos atajos, sea voz o audiolibro                              |
+| Reproductores         | Mismo orden de controles y mismos atajos, sea voz o audiolibro                                            |
 | Estados de carga      | Reserva del hueco, nunca un salto de maquetación                                                          |
 | Estados vacíos        | Icono, una frase y una acción. En ese orden                                                               |
 | Foco                  | Siempre visible, con el mismo indicador en toda la aplicación                                             |
@@ -138,15 +137,15 @@ fija aquí y se hace cumplir con componentes compartidos, no con disciplina.
 eran paneles momentáneos del borde derecho: se pulsaba arriba en el centro y la respuesta aparecía al otro lado de
 la ventana. Material 3 pone un menú bajo su control, que es donde el ojo lo busca después de pulsar.
 
-| Regla | Por qué |
-|---|---|
-| Uno abierto a la vez | Nacen de la misma barra; abrir uno cierra el otro |
-| Zona `complementary` con nombre, no diálogo | No es modal y no atrapa el foco, igual que un panel |
-| Se cierran con Escape y al pulsar fuera | Con Escape el foco vuelve al control; al pulsar fuera, se queda donde se pulsó |
-| El control lleva `aria-expanded` | Es lo que dice que está abierto a quien no ve el color ni la flecha |
-| Nunca se salen de la ventana | El ancho se acota en CSS y el desvío se mide al abrir: un menú que nace de un control cercano al borde no puede quedar fuera del alcance |
-| Sin sitio para el texto, el control se queda en su icono | Desaparece la palabra, nunca el control, y el nombre pasa al atributo |
-| La búsqueda es una caja, no un botón | Es lo más usado de la barra; los resultados se abren al entrar en ella |
+| Regla                                                    | Por qué                                                                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Uno abierto a la vez                                     | Nacen de la misma barra; abrir uno cierra el otro                                                                                        |
+| Zona `complementary` con nombre, no diálogo              | No es modal y no atrapa el foco, igual que un panel                                                                                      |
+| Se cierran con Escape y al pulsar fuera                  | Con Escape el foco vuelve al control; al pulsar fuera, se queda donde se pulsó                                                           |
+| El control lleva `aria-expanded`                         | Es lo que dice que está abierto a quien no ve el color ni la flecha                                                                      |
+| Nunca se salen de la ventana                             | El ancho se acota en CSS y el desvío se mide al abrir: un menú que nace de un control cercano al borde no puede quedar fuera del alcance |
+| Sin sitio para el texto, el control se queda en su icono | Desaparece la palabra, nunca el control, y el nombre pasa al atributo                                                                    |
+| La búsqueda es una caja, no un botón                     | Es lo más usado de la barra; los resultados se abren al entrar en ella                                                                   |
 
 Lo implementa `Cajon.svelte`, y lo comprueban los recorridos de `e2e/flujo.spec.ts`
 que abren cada menú a cinco anchos y con la letra al doble.
@@ -196,6 +195,7 @@ biblioteca, o la columna explícita de la carcasa, hace fallar la prueba corresp
 > los literales no: con la tipografía al 200 %, 139 tamaños se quedaban quietos y 225 márgenes también, así que
 > quien amplía la letra acababa con el texto pegado a los bordes. Y el redondeo por tema dejó de aplicarse, con
 > lo que los siete temas perdieron su esquina. Una regla sin mecanismo dura hasta la primera prisa.
+
 - **Cuatro alturas de fila** y ninguna más: compacta, normal, cómoda y de tarjeta.
 - La aplicación **responde antes de terminar**: toda acción que tarde más de lo que dura un fotograma muestra su
   **avance** en el sitio donde ocurrió, no en una esquina. El avance de una importación va en el panel de
@@ -232,17 +232,36 @@ destapó.
 152.080 no traen imagen, y esas son las que ve quien recorre la biblioteca hasta el fondo. Cuando no hay imagen se
 dibuja una, y estas son sus reglas:
 
-| Regla | Por qué |
-|---|---|
-| El color sale del **título**, nunca al azar | La misma obra tiene siempre la misma portada, aquí y en cualquier otra pantalla. Con un azar, cada repintado cambiaría el color y la rejilla dejaría de ser reconocible |
-| Del título sale **solo el tono**; la luminosidad y el croma los pone el tema | Así una rejilla llena no desentona al cambiar de tema, y el contraste con la tinta está fijado por el tema y no por el azar de un título |
-| Los tonos **se reparten** | El título pasa por FNV-1a y el resultado se multiplica por el ángulo dorado. Con la versión anterior -resto módulo 360 en cada letra- títulos parecidos caían en el mismo color: de veinticinco obras salían seis tonos distintos, y una biblioteca así es medio camino hacia el hueco gris |
-| El título **se lee**, y el autor también | Un recorrido mide el contraste de cada portada generada contra su fondo y exige 4,5. El autor va debajo del título, con una línea entre los dos, no en letra diminuta pegada al borde |
-| Ni un color escrito a mano | Todo sale de `oklch` con la luz y el croma del tema. Ver [ADR-014](../adr/014-design-system.md) |
+| Regla                                                                        | Por qué                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| El color sale del **título**, nunca al azar                                  | La misma obra tiene siempre la misma portada, aquí y en cualquier otra pantalla. Con un azar, cada repintado cambiaría el color y la rejilla dejaría de ser reconocible                                                                                                                     |
+| Del título sale **solo el tono**; la luminosidad y el croma los pone el tema | Así una rejilla llena no desentona al cambiar de tema, y el contraste con la tinta está fijado por el tema y no por el azar de un título                                                                                                                                                    |
+| Los tonos **se reparten**                                                    | El título pasa por FNV-1a y el resultado se multiplica por el ángulo dorado. Con la versión anterior -resto módulo 360 en cada letra- títulos parecidos caían en el mismo color: de veinticinco obras salían seis tonos distintos, y una biblioteca así es medio camino hacia el hueco gris |
+| El título **se lee**, y el autor también                                     | Un recorrido mide el contraste de cada portada generada contra su fondo y exige 4,5. El autor va debajo del título, con una línea entre los dos, no en letra diminuta pegada al borde                                                                                                       |
+| Ni un color escrito a mano                                                   | Todo sale de `oklch` con la luz y el croma del tema. Ver [ADR-014](../adr/014-design-system.md)                                                                                                                                                                                             |
 
 **Y el banco de pruebas tiene que poder enseñarlas.** El simulador de la suite sirve una portada por obra para
 medir el coste de descodificarlas, y la opción `sinPortadas` ejercita la portada generada, que es lo que ve buena
 parte de una biblioteca real.
+
+## 6.2 El librero
+
+La biblioteca se ve en cuadrícula, en lista o como un librero (`src/lib/ui/librero/`): baldas de madera con los libros
+de canto. Es otra forma de mirar lo mismo, así que sus lomos se eligen, se abren y se marcan igual que las tarjetas.
+
+| Regla                                                                                                   | Por qué                                                                                                |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| El grosor sale de lo largo que es el libro (`library_lengths`), con la raíz cuadrada y entre 24 y 88 px | En proporción directa, un tomo de mil páginas ocuparía media balda. Sin medida, un grosor corriente    |
+| El alto y la encuadernación salen de la **serie**, o del libro si no tiene, y nunca del azar            | El mismo libro es siempre igual y los tomos de una serie van a juego                                   |
+| El color sale de la portada y el título se tiñe hasta un contraste de 6                                 | Se reconoce el libro sin dejar de leer su lomo                                                         |
+| El título va de canto, en dos renglones desde 40 px de grosor, y **sin `line-clamp`**                   | WebKitGTK lo tumba y lo pinta encima de los lomos de al lado; Chromium no. Lo vigila `check:webkitgtk` |
+| Si no cabe en los dos renglones, acaba en una palabra entera con puntos suspensivos (`recortar.ts`)     | Cortado sin más, parece un título completo que no lo es                                                |
+| La madera y los adornos se dibujan con código                                                           | Sin imágenes de otros ni peso en el paquete                                                            |
+| Las luces y sombras son `--nb-librero-luz` y `--nb-librero-sombra`, **fuera de los temas**              | La madera es un objeto: no cambia de color con la interfaz                                             |
+| Nada se mueve en reposo; solo sale un poco el libro que se señala                                       | Sección 12                                                                                             |
+
+La madera y la decoración se guardan juntas (`madera:decoracion`). El teléfono usa los mismos dibujos, exportados con
+`tool/exportar_librero.mjs`.
 
 ## 7. Movimiento
 
@@ -295,11 +314,12 @@ había llegado era ir a buscar el resultado a otra pantalla.
 **Toda acción del usuario que no se vea a sí misma termina con una frase.** Va en la esquina inferior derecha,
 sobre todo lo demás, y no bloquea nada.
 
-| Qué pasó                                                       | Dónde se dice                                               | Cuánto dura              |
-| -------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------ |
-| Una acción **en curso**                                        | En el sitio donde ocurre: su panel, su botón, su fila       | Hasta que termina        |
-| Una acción que **salió bien** y cuyo efecto no está a la vista | Esquina, en verde de acento                                 | Cuatro segundos          |
-| Algo que hay que saber y no es un fallo                        | Esquina, neutro                                             | Seis segundos            |
+| Qué pasó                                                       | Dónde se dice                                               | Cuánto dura                                                  |
+| -------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| Una acción **en curso**                                        | En el sitio donde ocurre: su panel, su botón, su fila       | Hasta que termina                                            |
+| Una acción que **salió bien** y cuyo efecto no está a la vista | Esquina, en verde de acento                                 | Cuatro segundos                                              |
+| Algo que hay que saber y no es un fallo                        | Esquina, neutro                                             | Seis segundos                                                |
+| Algo que se puede **atender desde el aviso**                   | Esquina, neutro, con un botón                               | Doce segundos                                                |
 | Un **fallo**                                                   | Esquina, en color de peligro, con el código canónico debajo | **Quince segundos**, y la cuenta se detiene mientras se mira |
 
 ### Los tres porqués que la gobiernan
@@ -478,7 +498,7 @@ Así que la respuesta no es ni prohibirlo ni permitirlo siempre: es **esperar**.
 cuesta entre 90 y 233 ms, medido en 4.3.5 de
 [performance-budgets.md](../architecture/performance-budgets.md), y el panel de estanterías 6, en
 4.3.9. Un umbral por debajo de eso destellaría en las dos operaciones más frecuentes de la aplicación, y un
-destello llama la atención sin decir nada. Por arriba, el presupuesto de *time to interactive* son 800 ms, así
+destello llama la atención sin decir nada. Por arriba, el presupuesto de _time to interactive_ son 800 ms, así
 que a partir de ahí ya hay que decir algo o el silencio parece un fallo. **300 ms cae entre las dos cosas.**
 
 **Y la espera vive dentro del componente**, no en cada vista. Una vista que quiera decir que está cargando pone

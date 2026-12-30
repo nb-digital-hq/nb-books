@@ -40,6 +40,12 @@ comando sin interfaz no pasa la verificación.
 | `browse_letter_anchors` | Las iniciales de la biblioteca ordenada por título o autor, con dónde empieza cada una. |
 | `edit_edition_field` | Corrige a mano un campo de una edición. |
 | `delete_document` | Quita un documento de la biblioteca, con todo lo que colgaba de él. |
+| `delete_documents` | Quita varias ediciones de la biblioteca en una sola operación desde la interfaz. |
+| `clean_library_duplicates` | Deduplica automáticamente la biblioteca conservando la mejor edición de cada grupo. |
+| `library_series_covers` | Resuelve las portadas representativas de las series visibles. |
+| `author_photos_lookup` | Resuelve retratos de autores en caché y, si está permitido, desde Wikidata y Commons. |
+| `allow_author_photos` | Autoriza los anfitriones de Wikimedia para descargar retratos de autores. |
+| `clear_author_photos` | Elimina las fotos de autores guardadas en la caché local. |
 | `boards_list` | Los tableros que hay. |
 | `boards_create` | Crea un tablero con sus primeras columnas, que nombra la interfaz en su idioma. |
 | `boards_delete` | Borra un tablero. |
@@ -72,9 +78,10 @@ comando sin interfaz no pasa la verificación.
 | `save_progress` | Apunta dónde está leyendo el usuario ahora. |
 | `flush_progress` | Escribe ya la última posición apuntada del documento abierto, sin cerrarlo. |
 | `synchronized_audio` | La narración que trae el propio libro para un capítulo, si la trae. |
-| `book_entities` | Los nombres del libro abierto, con dónde aparece cada uno. |
+| `book_world` | Quién sale en el libro abierto, dónde y con quién se cruza, hasta donde se ha leído. |
+| `world_passages` | Los pasajes donde sale un nombre del libro abierto, o donde coincide con otro. |
+| `change_book_name` | Corrige un nombre del libro abierto y devuelve cómo queda su mundo. |
 | `reading_pace` | A qué ritmo se lee una edición, sacado de sus sesiones de lectura. |
-| `entity_places` | Dónde aparece un nombre del libro abierto. |
 | `rescan_roots` | Mira si algo cambió en las carpetas referenciadas y lo refleja. |
 | `render_document` | Pinta una posición del documento abierto. |
 | `page_size` | Tamaño intrínseco de la página que se pinta en una posición. |
@@ -96,11 +103,17 @@ comando sin interfaz no pasa la verificación.
 | `sample_audio` | Sintetiza una muestra corta **del propio libro**, para decidir antes de esperar. |
 | `start_audio` | Empieza a preparar el audio, en segundo plano. |
 | `start_audio_collection` | Encola el libro entero de cada obra de una colección. |
+| `start_audio_series` | Encola el libro entero de cada edición perteneciente a una serie. |
 | `audio_queue` | Los que esperan turno detrás del que se está preparando. |
 | `cancel_audio` | Corta la preparación en curso y vacía la cola. |
 | `audio_job` | Lo que se está preparando ahora, si hay algo. |
 | `prepared_audio` | El audio preparado de un alcance, con sus marcas para seguir el texto. |
+| `audio_chapters` | El índice de un libro, para elegir capítulos que preparar sin abrirlo en el lector. |
 | `forget_audio` | Quita el audio preparado de un alcance -un capítulo o el libro entero-: sus filas, sus marcas y sus archivos. |
+| `audiobooks` | Los audiolibros preparados: primero lo que se está escuchando. |
+| `audiobook` | Un audiolibro listo para sonar: su archivo, sus capítulos y por dónde se iba. |
+| `audiobook_lines` | Las frases de un audiolibro alrededor de un instante, para seguir lo que suena. |
+| `save_listening` | Apunta por dónde se va escuchando un audiolibro. |
 | `allow_speech_host` | Autoriza al servicio de síntesis configurado a recibir el texto del libro. |
 | `speech_endpoint` | La dirección exacta a la que se mandaría el texto, tal y como la entiende el runtime, o nada si no hay servicio escrito. |
 | `speech_credential_status` | Si se puede guardar una credencial aquí, y si el servicio ya tiene una. |
@@ -120,6 +133,9 @@ comando sin interfaz no pasa la verificación.
 | `import_duplicates` | Las copias exactas que encontró una importación, con el título y la ruta de lo que ya estaba. |
 | `discard_pending_import` | Da por zanjada una importación a medias sin continuarla. |
 | `reading_stats` | Cifras de lectura para Inicio y Tu Lectura. |
+| `reading_history` | El historial de «Tu lectura»: la actividad del último mes, a qué horas y qué días se lee, y los libros y autores con más tiempo. |
+| `reading_year` | Un año de lectura entero: el pedido, o el más reciente con lectura. |
+| `save_year_image` | Guarda la imagen de «Tu año» donde la persona haya elegido. |
 | `home_rows` | Las filas de Inicio para una visita. |
 | `list_notes` | Notas propias del usuario, de la más reciente a la más antigua. |
 | `create_note` | Crea una nota propia. |
@@ -133,6 +149,7 @@ comando sin interfaz no pasa la verificación.
 | `browse_library` | Devuelve una ventana de la biblioteca, ya ordenada y filtrada. |
 | `library_facets` | Cuántas obras hay detrás de cada filtro fijo de la biblioteca. |
 | `library_shelves` | Estanterías de una clase: autores, series o materias, con su tamaño. |
+| `library_author` | La página de un autor: cuántos libros suyos hay y cuántos se han leído, y sus series y colecciones por separado. |
 | `search_status` | Si un documento se puede buscar, y por qué no. |
 | `search` | Busca en el alcance que se le diga. |
 | `reindex` | Rehace el índice de búsqueda desde cero. |
@@ -186,7 +203,9 @@ comando sin interfaz no pasa la verificación.
 | `save_study_cards` | Guarda tarjetas y preguntas aceptadas. |
 | `study_cards` | Las tarjetas y preguntas guardadas, de un libro o de todos. |
 | `review_study_card` | Registra la respuesta de repaso de una tarjeta o pregunta, recalculando su intervalo, facilidad y próxima fecha según SM-2 determinista. |
-| `study_card_counts` | Cantidad total y pendientes de repasar hoy para las tarjetas y preguntas de estudio. |
+| `create_study_card` | Guarda una tarjeta o una pregunta escrita a mano. |
+| `study_challenges` | Una tanda de retos con lo que se ha marcado y consultado. |
+| `study_progress` | Los repasos de las últimas semanas y lo que toca en esta. |
 | `edit_study_card` | Edita una tarjeta o una pregunta. |
 | `delete_study_card` | Descarta una tarjeta o una pregunta guardada. |
 | `save_concepts` | Guarda conceptos aceptados. |
@@ -205,7 +224,10 @@ comando sin interfaz no pasa la verificación.
 | `mobile_state` | Si el servidor del teléfono escucha, y dónde. |
 | `mobile_set_enabled` | Enciende o apaga el servidor del teléfono, y lo recuerda para el próximo arranque. |
 | `mobile_pair` | Un QR y un código nuevos para emparejar un teléfono. Enciende el servidor si estaba apagado. |
+| `mobile_firewall` | Si el cortafuegos del sistema deja llegar al teléfono (puertos 8831–8899 y mDNS). Solo comprueba. |
+| `mobile_firewall_allow` | Pide al sistema, con su ventana de administrador, que deje llegar al teléfono, y devuelve cómo quedó. |
 | `mobile_devices` | Los teléfonos emparejados. |
+| `mobile_position` | El teléfono que va más adelante que este equipo en un libro, para ofrecer el salto al abrirlo. |
 | `mobile_revoke` | Revoca un teléfono: deja de poder conectarse en ese momento. |
 | `mobile_release_control` | Corta Leer en el PC: ningún teléfono maneja el lector hasta que vuelva a pedirlo. |
 | `reader_publish_state` | El lector publica dónde está, para el teléfono que lo maneja. |
@@ -217,3 +239,16 @@ comando sin interfaz no pasa la verificación.
 | `copia_frecuencia` | Cambia la frecuencia compartida (`0`, `1`, `7` o `30` días) usando comparación transaccional. |
 | `copia_estado` | Carpeta activa, frecuencia y marca de la última copia automática. |
 | `copia_elegir_carpeta` | Guarda una carpeta nueva y verificada para copias automáticas. |
+| `suite_estado` | Módulos de NB Hub compilados en esta instalación y ámbitos de NB Mesh de NB Books. |
+| `suite_tablero` | Enciende o apaga la publicación en el tablero de NB Hub (persistente e inmediato). |
+| `suite_llave_estado` | Estado de la Llave Soberana para las copias cifradas. |
+| `suite_llave_usar` | Activa la Llave Soberana con su frase; opcionalmente la guarda en el llavero. |
+| `suite_llave_olvidar` | Descarga la llave y retira su custodia del llavero. |
+| `suite_copia_restaurar` | Restaura una copia `.nbbackup` de NB Books sobre una biblioteca vacía. |
+| `suite_modelos` | Ruta compartida de modelos de la suite y recomendaciones para este equipo. |
+| `suite_puentes` | Estado de los puentes con NB SelfCare, NB Capital, NB Sound, NB Hub y NB Vault. |
+| `suite_puente` | Activa o desactiva un puente (solo si la otra app está presente). |
+| `suite_meta_lectura` | Fija la meta diaria de minutos de lectura que se comparte con NB SelfCare (0 = sin meta). |
+| `suite_compra` | Anota la compra de un libro como gasto para NB Capital. |
+| `suite_musica` | Pone o pausa la música de lectura en NB Sound. |
+| `suite_lecturas` | Lecturas propuestas por los temas de salud de NB SelfCare (puente `lecturas`, opcional). |

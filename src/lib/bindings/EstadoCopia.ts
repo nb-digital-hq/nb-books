@@ -12,4 +12,8 @@ carpeta: string | null,
 /**
  * Fecha ISO 8601 UTC de la última copia automática registrada.
  */
-ultima: string | null, };
+ultima: string | null, 
+/**
+ * Si las próximas copias salen cifradas como `.nbbackup` con la Llave Soberana.
+ */
+cifrada: boolean, };

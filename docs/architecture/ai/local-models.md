@@ -54,6 +54,22 @@ configuración y tokenizador: `pytorch_model.bin` es un `pickle` que puede ejecu
 Cada modelo del catálogo declara memoria mínima, tamaño en disco, licencia, idiomas, lo que ocupa cargado y lo que
 añade cada texto de un lote. Las dos últimas cifras se **miden**, no se toman de la ficha del autor.
 
+### 2.2 Prueba de velocidad
+
+Cada modelo se mide **una vez, al instalarlo**, y el resultado se guarda en `velocidades.json` con la fecha, la
+revisión del modelo y una huella del equipo (procesador, núcleos y memoria). Los ajustes lo enseñan siempre, y
+«Volver a ejecutar prueba de velocidad» la repite cuando la persona quiera (`run_speed_test`). Si el equipo cambió
+desde entonces, se dice y se propone repetirla. Abrir los ajustes, el lector o la aplicación no mide ni carga nada.
+
+| Qué se mide | Qué es el valor |
+| --- | --- |
+| Voces | Factor de tiempo real: lo que tarda en decir un segundo de audio |
+| Modelos que escriben | Los segundos de una función de estudio típica, del ritmo con el que leen y escriben un texto corto |
+| Modelos de búsqueda por significado | Los milisegundos por fragmento |
+
+Con la medida hecha, la previsión de lo que tarda un resumen y lo que cuesta preparar un audiolibro salen de ella; sin
+ella, del cálculo aproximado de la sección 6.1. El módulo es `medidas.rs`.
+
 ## 3. Licencias de modelos
 
 Los pesos tienen licencia propia, distinta de la del código. **Ningún modelo entra al catálogo sin una revisión de
@@ -209,14 +225,14 @@ solo ofrece voces de los idiomas cuyo conversor existe, y una prueba lo comprueb
 
 ### 7.3 Rendimiento y cómo se ofrece
 
-El proveedor **mide la máquina al cargar**: sintetiza una frase corta y calcula su factor de tiempo real. En un
+La velocidad se mide al instalar la voz (sección 2.2): sintetiza una frase corta y calcula su factor de tiempo real. En un
 Ryzen 5 3550H el factor es 1,67 (tarda 1,67 veces lo que dura el audio), así que allí no narra en directo sin
 cortes; en procesadores más rápidos baja de uno.
 
 * Por encima de `FACTOR_MAXIMO` (0,8) la voz se ofrece igual para narrar en vivo, con el aviso de que se cortará y
   el factor medido, y se recomienda **preparar** el capítulo o el libro.
-* El ajuste de voz tiene tres opciones: la del sistema (Speech Dispatcher, de fábrica en Linux), la neuronal local
-  y la de un servicio (`/v1/audio/speech`, que también puede ser un servidor con GPU en la propia red).
+* El ajuste de voz tiene cuatro opciones: la del sistema (Speech Dispatcher, de fábrica en Linux), los locutores
+  ([5.5](../voice-services.md)), la neuronal local y la de un servicio (`/v1/audio/speech`, que también puede ser un servidor con GPU en la propia red).
 * La síntesis trocea en partes de unos 400 caracteres por donde pararía quien lee en voz alta.
 * `sintetizar_a_archivo` devuelve una ruta, con caché por voz, velocidad y texto: así adelantar el tramo siguiente
   no sintetiza dos veces y el audio no cruza el puente en base64.
@@ -238,8 +254,9 @@ pudiendo cancelar.
 * El coste estimado sale de los caracteres (unos 17 por segundo de audio) y del factor medido en esta máquina; sin
   factor medido se dice cuánto durará y no cuánto tardará. En marcha, el tiempo restante sale del ritmo real y no se
   muestra hasta el tercer fragmento.
-* Cancelar deja lo hecho, marcado como parcial y escuchable. Preparar otra vez sustituye; olvidarlo borra la fila,
-  las marcas y el archivo.
+* Se graba en un archivo provisional que ocupa su sitio al terminar. Cancelar no deja nada y conserva lo que ya
+  hubiera; si se acaba el sitio, lo hecho se guarda como parcial, se puede escuchar y se ofrece prepararlo entero.
+  Preparar otra vez sustituye; olvidarlo borra la fila, las marcas y el archivo.
 * Antes de decidir se puede escuchar una muestra del propio libro.
 
 ## Procedencia de las descargas

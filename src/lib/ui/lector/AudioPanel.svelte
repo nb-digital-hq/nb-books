@@ -8,7 +8,8 @@
 -->
 <script lang="ts">
   import { onDomainEvent } from '$core/ipc';
-  import { idioma, textos } from '$lib/i18n';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import { TEXTOS_DE_AUDIO } from '$lib/i18n/locales/audio';
   import { mensajeDeError } from '$lib/i18n/errores';
   import type { AudioScope, Locator, NavigationEntry, PreparedAudio } from '$lib/bindings';
@@ -41,7 +42,7 @@
   }: Props = $props();
 
   const t = $derived({
-    ...textos().voz,
+    ...TEXTOS_DE_PANELES[idioma()].voz,
     ...TEXTOS_DE_AUDIO[idioma()],
     ...etiquetas
   } as Record<string, string>);
@@ -142,16 +143,15 @@
 
   {#if listo}
     <p class="nb-preparar-avance" role="status">
-      {esElLibro ? texto('prepararLibroListo') : texto('prepararListo')}
-      {#if listo.status === 'partial'}· {texto('prepararAMedias')}{/if}
+      {listo.status === 'partial'
+        ? texto(esElLibro ? 'prepararLibroAMedias' : 'prepararAMedias')
+        : texto(esElLibro ? 'prepararLibroListo' : 'prepararListo')}
       · {duracion(listo.durationMs / 1000)} · {megas(listo.bytes)}
     </p>
-    <p class="nb-preparar-ayuda">
-      {texto('preparadoConVoz').replace('{voz}', listo.voice).replace('{modelo}', listo.modelRev)}
+    <p class="nb-preparar-ayuda" role="status">
+      {#if listo.voiceName}{texto('preparadoConVoz').replace('{voz}', listo.voiceName)}.{/if}
+      {#if !listo.matchesCurrent}{texto('preparadoVozDiferente')}{/if}
     </p>
-    {#if !listo.matchesCurrent}
-      <p class="nb-fallo" role="status">{texto('preparadoVozDiferente')}</p>
-    {/if}
     <div class="nb-preparar-acciones">
       {#if cargado}
         <Button variante="primario" onclick={() => reproductor.alternar()}>
@@ -181,9 +181,9 @@
       <p class="nb-fallo" role="alert">{texto('prepararNoSuena')}</p>
     {/if}
     <div class="nb-preparar-acciones">
-      {#if !listo.matchesCurrent}
+      {#if !listo.matchesCurrent || listo.status === 'partial'}
         <Button variante="secundario" onclick={() => void regenerar()} deshabilitado={pidiendo}>
-          {texto('prepararRegenerar')}
+          {listo.matchesCurrent ? texto('prepararEntero') : texto('prepararRegenerar')}
         </Button>
       {/if}
       <Button onclick={() => void quitar()}>

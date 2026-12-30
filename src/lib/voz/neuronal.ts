@@ -11,10 +11,9 @@
  * # Por qué puede no ofrecerse aunque esté instalada
  *
  * Porque lo que decide no es si tarda mucho, sino si **tarda más de lo que dura
- * lo que dice**. El runtime lo mide al cargar el modelo —sintetiza una frase
- * corta y calcula su factor de tiempo real— y si la máquina no llega, esto se
- * declara no disponible con su motivo. Medido en la máquina de desarrollo: 1,67,
- * así que ahí no se ofrece narrar en vivo. Ver `local-models.md` sección 7.3.
+ * lo que dice**. El runtime lo mide una vez, al instalar el modelo, y guarda el
+ * resultado: aquí solo se lee. Medido en la máquina de desarrollo: 1,67, así que ahí
+ * se ofrece avisando de que en vivo se cortará. Ver `local-models.md` sección 7.3.
  *
  * Contrato: `docs/architecture/voice-services.md`.
  */
@@ -41,10 +40,7 @@ export class VozNeuronalLocal extends VozDeArchivo {
   /**
    * Le pregunta al runtime qué hay, y se queda con la respuesta.
    *
-   * **Puede tardar unos segundos la primera vez**: si el modelo está instalado y
-   * cabe, el runtime lo carga y mide la máquina. Se hace aquí y no al arrancar
-   * la aplicación porque cargar 600 MB para saber si alguien va a querer
-   * escuchar sería cobrarle el precio a quien nunca lo va a usar.
+   * No carga el modelo: la medida es la de la última prueba de velocidad.
    */
   async preparar(): Promise<DeclaracionDeVoz> {
     try {
@@ -69,7 +65,7 @@ export class VozNeuronalLocal extends VozDeArchivo {
         // síntesis, falta el modelo.
         motivo: disponible ? undefined : 'sin-recursos',
         advertencia: lenta ? 'lenta' : undefined,
-        factor: vista.factor ?? undefined,
+        factor: vista.speed?.value,
         necesitaRed: false,
         marcaPorPalabra: false
       };

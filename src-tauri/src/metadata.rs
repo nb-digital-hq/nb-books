@@ -1559,7 +1559,7 @@ pub fn enrich(
         informe.contributors += 1;
     }
 
-    for materia in &interno.subjects {
+    for materia in interno.subjects.iter().flat_map(|m| Subject::separar(m)) {
         let sujeto = Subject::ensure(conn, "local", materia)?;
         Subject::link(conn, edition_id, &sujeto.id)?;
         informe.subjects += 1;
@@ -1617,31 +1617,7 @@ fn leer_pdf(
 ) -> NbResult<(crate::epub::EpubMetadata, Option<Vec<u8>>)> {
     let paginas = covers_dir.with_file_name("paginas");
     let documento = crate::reader::pdf::PdfDocument::open(file_path, &paginas)?;
-    let (titulo, autor) = documento.declared_metadata();
-    let titulo = titulo.filter(|t| {
-        let minusculas = t.to_lowercase();
-        ![".pdf", ".doc", ".docx", ".tex", ".dvi", ".indd"]
-            .iter()
-            .any(|ext| minusculas.ends_with(ext))
-            && !minusculas.starts_with("microsoft word")
-            && !minusculas.starts_with("untitled")
-    });
-    let mut datos = crate::epub::EpubMetadata {
-        title: titulo,
-        ..Default::default()
-    };
-    if let Some(autor) = autor {
-        for nombre in autor
-            .split([';', '&'])
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-        {
-            datos.creators.push(crate::epub::Creador {
-                name: nombre.to_owned(),
-                role: crate::epub::Papel::Autor,
-            });
-        }
-    }
+    let datos = documento.declared_metadata();
     let portada = documento
         .render_page(1)
         .ok()

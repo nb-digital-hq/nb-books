@@ -778,16 +778,32 @@ fn con_contexto_acotado(
         .map_err(|e| fallo(&e))
 }
 
+/// Si dos posiciones señalan el mismo punto del mismo recurso.
+fn mismo_sitio(a: &Locator, b: &Locator) -> bool {
+    let (x, y) = (&a.locations, &b.locations);
+    a.href == b.href
+        && x.fragments == y.fragments
+        && x.position == y.position
+        // Sin fragmento que lo fije, lo que distingue es la progresión.
+        && (!x.fragments.is_empty() || x.progression == y.progression)
+}
+
 /// Pone un marcador en una posición.
 ///
 /// Un marcador es una anotación sin cuerpo: no dice nada, solo señala. Tiene
 /// función propia porque crear uno es lo que más se hace y pedir la clase y un
 /// cuerpo vacío en cada llamada invita a equivocarse con la clase.
 ///
+/// Si ya hay uno en ese mismo sitio, devuelve ese: pulsar dos veces no deja dos.
+///
 /// # Errors
 ///
 /// [`NbError::StorageFailure`] si la edición no existe o la escritura falla.
 pub fn bookmark(conn: &Connection, edition_id: &str, target: &Locator) -> NbResult<Annotation> {
+    let puestos = list_of_kind(conn, edition_id, AnnotationKind::Bookmark)?;
+    if let Some(puesto) = puestos.into_iter().find(|m| mismo_sitio(&m.target, target)) {
+        return Ok(puesto);
+    }
     create(
         conn,
         &NewAnnotation {

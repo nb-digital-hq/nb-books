@@ -67,6 +67,9 @@ espejo, debe cumplir respecto de sus propias dependencias Apache 2.0.
   hash fijado en `scripts/fetch-pdfium.mjs`) viaja con sus textos de licencia: `LICENSE-pdfium` y la carpeta
   `licenses/` (PDFium, FreeType, ICU, libjpeg-turbo, libpng, libtiff, OpenJPEG, LittleCMS, zlib, Abseil y
   otros), que el mismo script extrae del archivo publicado junto a la biblioteca.
+* La biblioteca que ejecuta las voces de los locutores (`ONNX Runtime` 1.32.0, MIT, con hash fijado en
+  `scripts/fetch-onnxruntime.mjs`) viaja con sus textos: `LICENSE-onnxruntime` y `NOTICES-onnxruntime`, que el
+  mismo script extrae del paquete publicado por su autor.
 * **Hay un componente incorporado al código**: el motor de voz de `any-tts` 0.1.3, en
   `src-tauri/src/voice/kokoro/`, con su `PROCEDENCIA.md` al lado. Su licencia declarada es `MIT OR Apache-2.0`,
   y **su repositorio no publica archivo de licencia** así que no hay aviso de

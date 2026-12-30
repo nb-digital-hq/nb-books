@@ -5,7 +5,10 @@
   Contrato: ADR-013 —la IA no es un destino: aparece dentro del Lector, de la
   Búsqueda y del Estudio— y docs/architecture/ai/philosophy.md, regla 4.
 
-  **Todo lo de aquí dice que lo generó una máquina**, y quién, también después de
+  Aquí se ven, se corrigen y se borran; **repasarlas es cosa de Hoy**, y de ningún
+  otro sitio.
+
+  **Todo lo generado dice que lo generó una máquina**, y quién, también después de
   editarlo: editar una tarjeta la hace más tuya, pero no la convierte en algo que
   se escribió a mano, y confundirlo es lo que la regla 4 prohíbe. Todo se puede
   editar y borrar, y cada fuente abre el libro en el fragmento del que salió.
@@ -21,22 +24,15 @@
     deleteStudyCard,
     editConcept,
     editStudyCard,
-    reviewStudyCard,
-    studyCardCounts,
     studyCards
   } from '$core/ipc';
   import { idioma } from '$lib/i18n';
   import { mensajeDeError } from '$lib/i18n/errores';
   import { TEXTOS_DE_ESTUDIO } from '$lib/i18n/locales/estudio';
-  import type {
-    Concept,
-    ConceptKind,
-    Locator,
-    ReviewRating,
-    StudyCard,
-    StudyCardCounts
-  } from '$lib/bindings';
+  import { TEXTOS_DE_PRACTICA } from '$lib/i18n/locales/practica';
+  import type { Concept, ConceptKind, Locator, StudyCard } from '$lib/bindings';
 
+  import '../estudio/entrada.css';
   import Button from '../Button.svelte';
   import Field from '../Field.svelte';
   import Select from '../Select.svelte';
@@ -47,9 +43,11 @@
     vista: 'tarjetas' | 'conceptos';
     /** Abrir el libro en una fuente. */
     alAbrirFuente: (fileId: string, locator: Locator) => void;
+    /** Cambió cuántas hay. */
+    alCambiar?: () => void;
   }
 
-  let { vista, alAbrirFuente }: Props = $props();
+  let { vista, alAbrirFuente, alCambiar }: Props = $props();
 
   const t = $derived(TEXTOS_DE_ESTUDIO[idioma()] as Record<string, string>);
   const texto = (clave: string): string => t[clave] ?? clave;
@@ -63,13 +61,6 @@
   let hayMas = $state(false);
   let fallo = $state<string | null>(null);
 
-  let soloPendientes = $state(true);
-  let filtroInicializado = $state(false);
-  let cuentas = $state<StudyCardCounts | null>(null);
-
-  /** Lo que se ve de cada tarjeta: la respuesta descubierta o la opción elegida. */
-  let descubiertas = $state<Record<string, boolean>>({});
-  let elegidas = $state<Record<string, number | undefined>>({});
   let editando = $state<string | null>(null);
   let borrador = $state<{
     front: string;
@@ -82,15 +73,7 @@
   async function cargar(desde = 0) {
     try {
       if (vista === 'tarjetas') {
-        const c = await studyCardCounts();
-        cuentas = c;
-        if (!filtroInicializado) {
-          filtroInicializado = true;
-          if (c.due === 0 && c.total > 0) {
-            soloPendientes = false;
-          }
-        }
-        const nuevas = await studyCards(null, PAGINA, desde, soloPendientes);
+        const nuevas = await studyCards(null, PAGINA, desde);
         tarjetas = desde === 0 ? nuevas : [...tarjetas, ...nuevas];
         hayMas = nuevas.length === PAGINA;
       } else {
@@ -99,23 +82,6 @@
         hayMas = nuevos.length === PAGINA;
       }
       fallo = null;
-    } catch (e) {
-      fallo = mensajeDeError(e);
-    }
-  }
-
-  function cambiarFiltro(soloHoy: boolean) {
-    if (soloPendientes === soloHoy) return;
-    soloPendientes = soloHoy;
-    void cargar(0);
-  }
-
-  async function responder(id: string, calificacion: ReviewRating) {
-    try {
-      await reviewStudyCard(id, calificacion);
-      delete descubiertas[id];
-      delete elegidas[id];
-      await cargar(0);
     } catch (e) {
       fallo = mensajeDeError(e);
     }
@@ -132,6 +98,7 @@
       await accion();
       editando = null;
       await cargar();
+      alCambiar?.();
     } catch (e) {
       fallo = mensajeDeError(e);
     }
@@ -162,14 +129,21 @@
 
 {#snippet procedencia(provider: string, editada: string | null, titulo: string)}
   <p class="nb-cuaderno-marca">
-    {texto('generado')}
-    {t[`proveedor-${provider}`] ?? provider} · <span class="nb-cuaderno-libro">{titulo}</span>
-    {#if editada}· {texto('editada')}{/if}
+    {#if provider === 'propia'}
+      {TEXTOS_DE_PRACTICA[idioma()].propia}
+    {:else}
+      {texto('generado')}
+      {t[`proveedor-${provider}`] ?? provider}
+    {/if} · <span class="nb-cuaderno-libro">{titulo}</span>
+    {#if editada && provider !== 'propia'}· {texto('editada')}{/if}
   </p>
 {/snippet}
 
-{#snippet fuentes(fileId: string | null, lista: Locator[])}
-  {#if lista.length === 0}
+{#snippet fuentes(fileId: string | null, lista: Locator[], propia: boolean)}
+  {#if lista.length === 0 && propia}
+    <!-- La escribió la persona: no hay nada que verificar. -->
+    <span></span>
+  {:else if lista.length === 0}
     <span class="nb-cuaderno-sin-cita" title={texto('noVerificableAyuda')}
       >{texto('noVerificable')}</span
     >
@@ -196,39 +170,8 @@
   {/if}
 
   {#if vista === 'tarjetas'}
-    {#if cuentas && cuentas.total > 0}
-      <div class="nb-cuaderno-filtros" role="tablist" aria-label={texto('vistaTarjetas')}>
-        <button
-          type="button"
-          role="tab"
-          class="nb-cuaderno-filtro"
-          aria-selected={soloPendientes}
-          onclick={() => cambiarFiltro(true)}
-        >
-          {texto('repasarHoy')}
-          {#if cuentas.due > 0}
-            <span class="nb-cuaderno-cuenta-badge">{cuentas.due}</span>
-          {/if}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="nb-cuaderno-filtro"
-          aria-selected={!soloPendientes}
-          onclick={() => cambiarFiltro(false)}
-        >
-          {texto('todas')}
-          <span class="nb-cuaderno-cuenta-badge">{cuentas.total}</span>
-        </button>
-      </div>
-    {/if}
-
     {#if tarjetas.length === 0}
-      {#if soloPendientes}
-        <EmptyState icono="ia" mensaje={texto('sinPendientesHoy')} />
-      {:else}
-        <EmptyState icono="ia" mensaje={texto('sinTarjetas')} />
-      {/if}
+      <EmptyState icono="estudio" mensaje={texto('sinTarjetas')} />
     {:else}
       <ul class="nb-cuaderno-lista">
         {#each tarjetas as tarjeta (tarjeta.id)}
@@ -237,7 +180,7 @@
               {@const b = borrador}
               <Field etiqueta={tarjeta.options ? texto('enunciado') : texto('pregunta')}>
                 {#snippet children({ id })}
-                  <textarea {id} class="nb-campo" rows="2" bind:value={b.front}></textarea>
+                  <textarea {id} class="nb-entrada" rows="2" bind:value={b.front}></textarea>
                 {/snippet}
               </Field>
               {#if b.options}
@@ -245,7 +188,7 @@
                 {#each opciones as _, j (j)}
                   <Field etiqueta="{texto('opcion')} {j + 1}">
                     {#snippet children({ id })}
-                      <input {id} class="nb-campo" type="text" bind:value={opciones[j]} />
+                      <input {id} class="nb-entrada" type="text" bind:value={opciones[j]} />
                     {/snippet}
                   </Field>
                 {/each}
@@ -260,7 +203,7 @@
               {/if}
               <Field etiqueta={tarjeta.options ? texto('explicacion') : texto('respuesta')}>
                 {#snippet children({ id })}
-                  <textarea {id} class="nb-campo" rows="2" bind:value={b.back}></textarea>
+                  <textarea {id} class="nb-entrada" rows="2" bind:value={b.back}></textarea>
                 {/snippet}
               </Field>
               <div class="nb-cuaderno-acciones">
@@ -290,82 +233,25 @@
                 </span>
               </div>
               {#if tarjeta.options}
-                {@const elegida = elegidas[tarjeta.id]}
-                {@const comprobada = descubiertas[tarjeta.id] === true}
-                <div class="nb-cuaderno-opciones" role="radiogroup" aria-label={tarjeta.front}>
+                <ol class="nb-cuaderno-lista-opciones">
                   {#each tarjeta.options as opcion, j (j)}
-                    <button
-                      type="button"
-                      role="radio"
-                      class="nb-cuaderno-opcion"
-                      aria-checked={elegida === j}
-                      data-correcta={comprobada && j === tarjeta.correct}
-                      disabled={comprobada}
-                      onclick={() => (elegidas[tarjeta.id] = j)}>{opcion}</button
-                    >
+                    <li data-correcta={j === tarjeta.correct}>
+                      {opcion}
+                      {#if j === tarjeta.correct}
+                        <span class="nb-cuaderno-clase">{texto('correcta')}</span>
+                      {/if}
+                    </li>
                   {/each}
-                </div>
-                {#if comprobada}
-                  <p class="nb-cuaderno-texto" role="status">
-                    {elegida === tarjeta.correct ? texto('acierto') : texto('fallo')}
-                    {tarjeta.back}
-                  </p>
-                  <div
-                    class="nb-cuaderno-repaso"
-                    role="group"
-                    aria-label={texto('calificarRepaso')}
-                  >
-                    <Button onclick={() => void responder(tarjeta.id, 'again')}
-                      >{texto('calificacionAgain')}</Button
-                    >
-                    <Button onclick={() => void responder(tarjeta.id, 'hard')}
-                      >{texto('calificacionHard')}</Button
-                    >
-                    <Button variante="primario" onclick={() => void responder(tarjeta.id, 'good')}
-                      >{texto('calificacionGood')}</Button
-                    >
-                    <Button onclick={() => void responder(tarjeta.id, 'easy')}
-                      >{texto('calificacionEasy')}</Button
-                    >
-                  </div>
-                {:else}
-                  <div class="nb-cuaderno-acciones">
-                    <Button
-                      deshabilitado={elegida === undefined}
-                      onclick={() => (descubiertas[tarjeta.id] = true)}>{texto('comprobar')}</Button
-                    >
-                  </div>
-                {/if}
-              {:else if descubiertas[tarjeta.id]}
-                <p class="nb-cuaderno-reverso">{tarjeta.back}</p>
-                <div class="nb-cuaderno-repaso" role="group" aria-label={texto('calificarRepaso')}>
-                  <Button onclick={() => void responder(tarjeta.id, 'again')}
-                    >{texto('calificacionAgain')}</Button
-                  >
-                  <Button onclick={() => void responder(tarjeta.id, 'hard')}
-                    >{texto('calificacionHard')}</Button
-                  >
-                  <Button variante="primario" onclick={() => void responder(tarjeta.id, 'good')}
-                    >{texto('calificacionGood')}</Button
-                  >
-                  <Button onclick={() => void responder(tarjeta.id, 'easy')}
-                    >{texto('calificacionEasy')}</Button
-                  >
-                </div>
-              {:else}
-                <div class="nb-cuaderno-acciones">
-                  <Button onclick={() => (descubiertas[tarjeta.id] = true)}
-                    >{texto('mostrarRespuesta')}</Button
-                  >
-                </div>
+                </ol>
               {/if}
+              {#if tarjeta.back}<p class="nb-cuaderno-reverso">{tarjeta.back}</p>{/if}
               {@render procedencia(tarjeta.provider, tarjeta.editedAt, tarjeta.title)}
               <div class="nb-cuaderno-pie">
-                {@render fuentes(tarjeta.fileId, tarjeta.sources)}
+                {@render fuentes(tarjeta.fileId, tarjeta.sources, tarjeta.provider === 'propia')}
                 <span class="nb-cuaderno-acciones">
                   <Button onclick={() => editarTarjeta(tarjeta)}>{texto('editar')}</Button>
                   <Button
-                    variante="peligro"
+                    variante="contorno"
                     onclick={() => void hacer(() => deleteStudyCard(tarjeta.id))}
                     >{texto('borrar')}</Button
                   >
@@ -386,7 +272,7 @@
             {@const b = borrador}
             <Field etiqueta={texto('nombre')}>
               {#snippet children({ id })}
-                <input {id} class="nb-campo" type="text" bind:value={b.front} />
+                <input {id} class="nb-entrada" type="text" bind:value={b.front} />
               {/snippet}
             </Field>
             <Select
@@ -397,7 +283,7 @@
             />
             <Field etiqueta={texto('descripcion')}>
               {#snippet children({ id })}
-                <textarea {id} class="nb-campo" rows="2" bind:value={b.back}></textarea>
+                <textarea {id} class="nb-entrada" rows="2" bind:value={b.back}></textarea>
               {/snippet}
             </Field>
             <div class="nb-cuaderno-acciones">
@@ -424,11 +310,11 @@
             {/if}
             {@render procedencia(concepto.provider, concepto.editedAt, concepto.title)}
             <div class="nb-cuaderno-pie">
-              {@render fuentes(concepto.fileId, concepto.sources)}
+              {@render fuentes(concepto.fileId, concepto.sources, false)}
               <span class="nb-cuaderno-acciones">
                 <Button onclick={() => editarConcepto(concepto)}>{texto('editar')}</Button>
                 <Button
-                  variante="peligro"
+                  variante="contorno"
                   onclick={() => void hacer(() => deleteConcept(concepto.id))}
                   >{texto('borrar')}</Button
                 >
@@ -448,51 +334,6 @@
 </Seccion>
 
 <style>
-  .nb-cuaderno-filtros {
-    display: flex;
-    gap: var(--nb-space-2);
-    margin-bottom: var(--nb-space-3);
-  }
-
-  .nb-cuaderno-filtro {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--nb-space-2);
-    padding: var(--nb-space-1) var(--nb-space-3);
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--nb-radio-control);
-    background: transparent;
-    color: var(--m3c-on-surface-variant);
-    font: inherit;
-    font-size: var(--nb-text-sm);
-    cursor: pointer;
-  }
-
-  .nb-cuaderno-filtro[aria-selected='true'] {
-    background: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-    border-color: var(--m3c-primary);
-    font-weight: 500;
-  }
-
-  .nb-cuaderno-cuenta-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 var(--nb-space-1);
-    min-width: 1.25rem;
-    height: 1.25rem;
-    border-radius: var(--nb-radius-full);
-    background: var(--m3c-surface-container-high);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--nb-text-xs);
-  }
-
-  .nb-cuaderno-filtro[aria-selected='true'] .nb-cuaderno-cuenta-badge {
-    background: var(--m3c-primary);
-    color: var(--m3c-on-primary);
-  }
-
   .nb-cuaderno-lista {
     display: flex;
     flex-direction: column;
@@ -522,16 +363,6 @@
     font-size: var(--nb-text-xs);
     color: var(--m3c-outline);
     white-space: nowrap;
-  }
-
-  .nb-cuaderno-repaso {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--nb-space-2);
-    margin-top: var(--nb-space-2);
-    padding-top: var(--nb-space-2);
-    border-top: 1px dashed var(--m3c-outline-variant);
   }
 
   .nb-cuaderno-anverso {
@@ -575,32 +406,19 @@
     font-weight: 400;
   }
 
-  .nb-cuaderno-opciones {
-    display: flex;
-    flex-direction: column;
+  .nb-cuaderno-lista-opciones {
+    display: grid;
     gap: var(--nb-space-1);
+    margin: 0;
+    padding-inline-start: var(--nb-space-5);
+    font-size: var(--nb-text-sm);
+    line-height: 1.5;
+    color: var(--m3c-on-surface-variant);
   }
 
-  .nb-cuaderno-opcion {
-    padding: var(--nb-space-2) var(--nb-space-3);
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--nb-radius-md);
-    background: transparent;
+  .nb-cuaderno-lista-opciones li[data-correcta='true'] {
+    font-weight: 600;
     color: var(--m3c-on-surface);
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-  }
-
-  .nb-cuaderno-opcion[aria-checked='true'] {
-    border-color: var(--m3c-primary);
-    background: var(--m3c-secondary-container);
-  }
-
-  .nb-cuaderno-opcion[data-correcta='true'] {
-    border-color: var(--m3c-primary);
-    background: var(--m3c-primary-container);
-    color: var(--m3c-on-primary-container);
   }
 
   .nb-cuaderno-acciones,

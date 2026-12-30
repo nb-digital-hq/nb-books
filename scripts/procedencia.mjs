@@ -222,7 +222,7 @@ export function licenciaCdx(licencia) {
  * la misma huella. Un listado que cambia solo cada vez que se genera no se
  * puede comparar con nada.
  */
-export function listado({ version, commit, fecha, rust, node, vendorizados, pdfium }) {
+export function listado({ version, commit, fecha, rust, node, vendorizados, pdfium, onnxruntime }) {
   const componente = (tipo, p) => ({
     type: 'library',
     name: p.nombre,
@@ -252,6 +252,16 @@ export function listado({ version, commit, fecha, rust, node, vendorizados, pdfi
       version: pdfium.version,
       licenses: [{ expression: 'Apache-2.0 AND BSD-3-Clause' }],
       hashes: [{ alg: 'SHA-256', content: pdfium.sha256 }],
+      properties: [{ name: 'nb-books:origen', value: 'binario descargado con huella fijada' }]
+    });
+  }
+  if (onnxruntime) {
+    componentes.push({
+      type: 'library',
+      name: 'onnxruntime',
+      version: onnxruntime.version,
+      licenses: [{ expression: 'MIT' }],
+      hashes: [{ alg: 'SHA-256', content: onnxruntime.sha256 }],
       properties: [{ name: 'nb-books:origen', value: 'binario descargado con huella fijada' }]
     });
   }
@@ -351,6 +361,11 @@ async function principal() {
     ? readFileSync(sello, 'utf8').trim().split(' ')
     : [];
   if (!sha256) fallar('Falta el motor de PDF: ejecuta pnpm pdfium. El paquete no pudo salir con él.');
+  const selloOnnx = join(ROOT, 'src-tauri', 'vendor', 'onnxruntime', 'version-onnxruntime.txt');
+  const [versionOnnx, sha256Onnx] = existsSync(selloOnnx)
+    ? readFileSync(selloOnnx, 'utf8').trim().split(' ')
+    : [];
+  if (!sha256Onnx) fallar('Falta el motor de los locutores: ejecuta pnpm onnxruntime.');
   writeFileSync(
     join(salida, `nb-books_${version}.cdx.json`),
     `${JSON.stringify(
@@ -361,7 +376,8 @@ async function principal() {
         rust: dependenciasRust(),
         node: dependenciasNode(),
         vendorizados: VENDORIZADOS,
-        pdfium: { version: versionPdfium, sha256 }
+        pdfium: { version: versionPdfium, sha256 },
+        onnxruntime: { version: versionOnnx, sha256: sha256Onnx }
       }),
       null,
       2

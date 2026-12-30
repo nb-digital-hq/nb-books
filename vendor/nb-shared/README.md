@@ -1,6 +1,9 @@
 # Bibliotecas NB compartidas
 
-Exportación reproducible de nb-protocol y nb-capability desde NB Hub.
+Exportación reproducible de nb-suite (contrato de integración 1.1, incluida la
+característica `hub`: acceso al host de NB Hub sin pegar claves) y de todo lo que
+necesita con cualquier característica: nb-protocol, nb-capability, nb-backup, nb-distribution,
+nb-models, nb-mesh y nb-continuity, desde NB Hub.
 Fuente canónica: nb-hub-workspace. Licencia: Apache 2.0, incluida en LICENSE.
 
 No editar estos archivos manualmente. Regenerar desde scripts/shared-export.mjs

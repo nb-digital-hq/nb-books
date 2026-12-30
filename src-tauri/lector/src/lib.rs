@@ -15,18 +15,22 @@
 //! Lo que hace falta para abrir, sanear, pintar y anclar un documento sin una
 //! biblioteca detrás: los errores canónicos, el lector de ZIP con sus límites,
 //! los metadatos de EPUB, la validación de rutas, la identidad por contenido y
-//! los proveedores de formato, y el cálculo determinista del repaso espaciado,
-//! que los dos dispositivos reproducen a partir del mismo registro de repasos.
+//! los proveedores de formato, y lo que los dos dispositivos calculan igual con los
+//! mismos datos: el repaso espaciado, los retos y quién es quién en un libro.
 //! No hay base de datos, ni red, ni interfaz.
 //!
 //! Contrato: `docs/architecture/reader-contracts.md`.
 
+pub mod azar;
+pub mod comparar;
 pub mod epub;
 pub mod error;
 pub mod library;
+pub mod mundo;
 pub mod paths;
 pub mod reader;
 pub mod repaso_espaciado;
+pub mod retos;
 pub mod security;
 pub mod telemetry;
 pub mod zip;

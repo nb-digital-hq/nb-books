@@ -40,8 +40,9 @@ del equipo de origen.
 
 ### 1.2 Lo derivado no viaja
 
-El almacenamiento derivado —el **audio preparado** de capítulos y libros (`audio_sections`, `audio_marks` y
-los archivos de audio generados) y los **embeddings** vectoriales— **no viaja en la exportación**.
+El almacenamiento derivado —el **audio preparado** de capítulos y libros (`audio_sections`, `audio_marks`,
+`audio_lines`, `audio_chapters`, por dónde se va escuchando en `audio_listening`, y los archivos de audio
+generados) y los **embeddings** vectoriales— **no viaja en la exportación**.
 Se trata de datos reproducibles que ocupan cientos de megabytes o gigabytes y se regeneran localmente cuando
 se necesitan. Incluirlos engordaría el archivo con artefactos dependientes de la voz y los modelos del equipo de origen.
 
@@ -65,11 +66,11 @@ Un único documento JSON, con sangría, legible sin herramientas.
   "collections": [], "collectionItems": [],
   "progress": [], "readingSessions": [],
   "vocabulary": [],
-  "studyCards": [], "concepts": [], "aiSends": []
+  "studyCards": [], "concepts": [], "nameChanges": [], "aiSends": []
 }
 ```
 
-Las cuatro últimas secciones se poblaron, junto con el arreglo del hueco que las tenía
+`studyCards`, `concepts`, `vocabulary` y `aiSends` se poblaron, junto con el arreglo del hueco que las tenía
 declaradas y vacías. `collectionItems` y `readingSessions` se añadieron entonces, como campos nuevos y opcionales:
 una exportación de antes que no los traiga se sigue leyendo igual.
 
@@ -87,6 +88,8 @@ Dos detalles del contenido que no son arbitrarios:
 * El **registro de envíos a un proveedor de IA externo** (`aiSends`) llegó y cierra lo que
   [ai/privacy.md](../ai/privacy.md) sección 3 pedía: local, **exportable** y borrable. Lleva el mensaje
   entero tal como salió —con fragmentos de documentos del usuario— y nunca la credencial, que va en una cabecera.
+* Las **correcciones de los nombres de un libro** (`nameChanges`): cuáles son el mismo y cuáles se quitaron. Campo
+  nuevo y opcional. Los nombres no viajan, porque se vuelven a sacar del libro.
 * El **vocabulario** llegó, como campo nuevo y opcional: una exportación anterior que no lo traiga
   se sigue leyendo igual. Entra por la misma razón que las sesiones de lectura: es trabajo de lectura del
   usuario, y dejarlo fuera lo convertiría en un dato que solo existe mientras use esta instalación.

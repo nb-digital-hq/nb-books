@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   caducar,
   DURACION,
+  DURACION_CON_ACCION,
   descartar,
   encolar,
   type Notificacion,
@@ -92,6 +93,20 @@ describe('la cola de avisos', () => {
 
     expect(caducar(cola, error)).toHaveLength(1);
     expect(caducar(cola, error + 2500)).toHaveLength(0);
+  });
+
+  it('un aviso con botón dura lo bastante para llegar a él, y conserva la última acción', () => {
+    const hecho: string[] = [];
+    const con = (cual: string) => ({
+      ...peticion('Tu teléfono va más adelante', 'informacion'),
+      accion: { texto: 'Ir ahí', hacer: () => hecho.push(cual) }
+    });
+    const cola = encolar(encolar([], con('primero'), 0, 1), con('segundo'), 0, 2);
+    expect(cola).toHaveLength(1);
+    cola[0]?.accion?.hacer();
+    expect(hecho).toEqual(['segundo']);
+    expect(caducar(cola, DURACION_CON_ACCION - 1)).toHaveLength(1);
+    expect(caducar(cola, DURACION_CON_ACCION)).toHaveLength(0);
   });
 
   it('un acierto se va cuando cumple su tiempo', () => {

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::manifiesto::SELECCIONADAS;
+use crate::ai::cuaderno;
 use crate::db::{write_transaction, Database};
 use crate::error::{NbError, NbResult};
 use crate::reader::Locator;
@@ -42,6 +43,49 @@ pub struct Envio {
     pub repasos: Vec<Repaso>,
     #[serde(default)]
     pub notas: Vec<Nota>,
+    #[serde(default)]
+    pub escuchas: Vec<Escucha>,
+    #[serde(default)]
+    pub tarjetas: Vec<Tarjeta>,
+    #[serde(default)]
+    pub nombres: Vec<Nombre>,
+}
+
+/// Una corrección de «Quién es quién» hecha en el teléfono. Se aplican en el orden en
+/// que llegan, con las mismas reglas que las del PC, y repetir una no cambia nada.
+#[derive(Debug, Deserialize)]
+pub struct Nombre {
+    pub id: String,
+    pub edicion: String,
+    pub nombre: String,
+    pub cambio: crate::mundo::NameChange,
+}
+
+/// Una tarjeta que la persona escribió, corrigió o quitó en el teléfono. Solo las
+/// propias: las que generó un modelo o el diccionario se tocan en el PC.
+#[derive(Debug, Deserialize)]
+pub struct Tarjeta {
+    pub id: String,
+    pub edicion: String,
+    pub anverso: String,
+    pub reverso: String,
+    pub opciones: Option<Vec<String>>,
+    pub correcta: Option<u32>,
+    /// El pasaje del que sale, si se hizo desde uno.
+    pub locator: Option<Value>,
+    pub creada_en: String,
+    pub editada_en: Option<String>,
+    #[serde(default)]
+    pub borrada: bool,
+}
+
+/// Por dónde se va escuchando un audiolibro en el teléfono.
+#[derive(Debug, Deserialize)]
+pub struct Escucha {
+    /// La preparación que suena, que es de la que habla `posicion_ms`.
+    pub id: String,
+    pub posicion_ms: u64,
+    pub actualizado_en: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,6 +185,45 @@ fn instante_valido(texto: &str) -> bool {
             .all(|(i, c)| matches!(i, 4 | 7 | 10 | 13 | 16 | 19 | 23) || c.is_ascii_digit())
 }
 
+/// Una tarjeta propia. Falso si no se puede admitir.
+fn aplicar_tarjeta(conn: &Connection, t: &Tarjeta, seleccionada: bool) -> NbResult<bool> {
+    let locator = t
+        .locator
+        .as_ref()
+        .map(|l| serde_json::from_value::<Locator>(l.clone()).map_err(|_| NbError::Internal));
+    let forma = !t.id.trim().is_empty()
+        && instante_valido(&t.creada_en)
+        && t.editada_en.as_deref().is_none_or(instante_valido)
+        && !matches!(locator, Some(Err(_)));
+    if !forma || !seleccionada {
+        return Ok(false);
+    }
+    if t.borrada {
+        conn.execute(
+            "DELETE FROM study_cards WHERE id = ?1 AND template = ?2",
+            [t.id.as_str(), cuaderno::PLANTILLA_PROPIA],
+        )
+        .map_err(|e| fallo(&e))?;
+        return Ok(true);
+    }
+    cuaderno::aplicar_propia(
+        conn,
+        &cuaderno::PropiaDeLejos {
+            id: &t.id,
+            creada_en: &t.creada_en,
+            editada_en: t.editada_en.as_deref(),
+            tarjeta: &cuaderno::TarjetaPropia {
+                edition_id: t.edicion.clone(),
+                front: t.anverso.clone(),
+                back: t.reverso.clone(),
+                options: t.opciones.clone(),
+                correct: t.correcta,
+                source: locator.and_then(Result::ok),
+            },
+        },
+    )
+}
+
 /// Aplica un envío entero en una transacción.
 ///
 /// # Errors
@@ -153,7 +236,10 @@ pub fn aplicar(db: &Database, dispositivo: &str, envio: &Envio) -> NbResult<Resu
         + envio.sesiones.len()
         + envio.vocabulario.len()
         + envio.repasos.len()
-        + envio.notas.len();
+        + envio.notas.len()
+        + envio.escuchas.len()
+        + envio.tarjetas.len()
+        + envio.nombres.len();
     if total > MAX_POR_ENVIO {
         return Err(NbError::Internal);
     }
@@ -257,6 +343,27 @@ pub fn aplicar(db: &Database, dispositivo: &str, envio: &Envio) -> NbResult<Resu
         .map_err(|e| fallo(&e))?;
     }
 
+    // La escucha es una sola, se oiga donde se oiga: gana el apunte más reciente.
+    for e in &envio.escuchas {
+        let edicion: Option<String> = tx
+            .query_row(
+                "SELECT edition_id FROM audio_sections WHERE id = ?1",
+                [&e.id],
+                |f| f.get(0),
+            )
+            .optional()
+            .map_err(|error| fallo(&error))?;
+        let Some(edicion) = edicion.filter(|_| instante_valido(&e.actualizado_en)) else {
+            r.rechazados.push(e.id.clone());
+            continue;
+        };
+        if !seleccionada(&tx, &edicion)? {
+            r.rechazados.push(e.id.clone());
+            continue;
+        }
+        crate::voice::escucha::apuntar(&tx, &e.id, e.posicion_ms, Some(&e.actualizado_en))?;
+    }
+
     for s in &envio.sesiones {
         let desde = locator_valido(&s.desde);
         let hasta = s.hasta.as_ref().map(locator_valido);
@@ -295,6 +402,21 @@ pub fn aplicar(db: &Database, dispositivo: &str, envio: &Envio) -> NbResult<Resu
             .is_err()
         {
             r.rechazados.push(v.id.clone());
+        }
+    }
+
+    // Antes que los repasos: uno puede ser de una tarjeta de este mismo envío.
+    for t in &envio.tarjetas {
+        if !aplicar_tarjeta(&tx, t, seleccionada(&tx, &t.edicion)?)? {
+            r.rechazados.push(t.id.clone());
+        }
+    }
+
+    for n in &envio.nombres {
+        if !seleccionada(&tx, &n.edicion)?
+            || !crate::mundo::aplicar(&tx, &n.edicion, &n.nombre, &n.cambio)?
+        {
+            r.rechazados.push(n.id.clone());
         }
     }
 

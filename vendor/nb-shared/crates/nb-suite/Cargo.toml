@@ -1,0 +1,40 @@
+[package]
+name = "nb-suite"
+description = "Fachada de módulos removibles de NB Hub para las apps de la suite (NB Mesh, copias, modelos, continuidad)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Cada app activa solo lo que usa. Sin ninguna característica, la fachada compila, informa
+# que ningún módulo está presente y todas las llamadas devuelven `ModuloAusente`.
+[features]
+default = []
+mesh = ["dep:nb-mesh"]
+copias = ["dep:nb-backup"]
+modelos = ["dep:nb-models"]
+continuidad = ["dep:nb-continuity", "mesh"]
+entrada = ["continuidad", "nb-continuity/entrada"]
+# Acceso de la app al host local de NB Hub (concesión entregada en el llavero).
+hub = ["dep:keyring", "dep:zeroize", "dep:tokio", "nb-protocol/local"]
+completo = ["mesh", "copias", "modelos", "continuidad", "entrada", "hub"]
+
+[dependencies]
+nb-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+nb-mesh = { version = "=1.1.0", path = "../nb-mesh", optional = true }
+nb-backup = { version = "=1.1.0", path = "../nb-backup", optional = true }
+nb-models = { version = "=1.1.0", path = "../nb-models", optional = true }
+nb-continuity = { version = "=1.1.0", path = "../nb-continuity", optional = true }
+keyring = { version = "=4.2.0", default-features = false, features = ["v1"], optional = true }
+zeroize = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

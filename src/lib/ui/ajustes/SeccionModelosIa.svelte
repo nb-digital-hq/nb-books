@@ -12,6 +12,8 @@
   import Field from '../Field.svelte';
   import Icon from '../Icon.svelte';
   import Seccion from '../vistas/Seccion.svelte';
+  import AvisosDeDescarga from './AvisosDeDescarga.svelte';
+  import PruebaDeVelocidad from './PruebaDeVelocidad.svelte';
   import {
     type AccionDeIa,
     type EstadoDeIa,
@@ -33,6 +35,8 @@
     alAutorizarModelo?: (host: string) => void;
     alCancelarModelo?: () => void;
     alQuitarModelo?: (id: string) => void;
+    /** Se repitió una prueba de velocidad: hay que volver a leer la lista. */
+    alMedirModelo?: () => void;
     ia: EstadoDeIa;
     alIa?: (accion: AccionDeIa, secreto?: string) => void;
     alQuitarReporte?: (id: number) => void;
@@ -50,6 +54,7 @@
     alAutorizarModelo,
     alCancelarModelo,
     alQuitarModelo,
+    alMedirModelo,
     ia,
     alIa,
     alQuitarReporte
@@ -75,6 +80,11 @@
 
   const cifra = $derived(new Intl.NumberFormat(idioma()));
   const unDecimal = $derived(new Intl.NumberFormat(idioma(), { maximumFractionDigits: 1 }));
+  const nombresDeIdioma = $derived(new Intl.DisplayNames([idioma()], { type: 'language' }));
+  const idiomasDe = (codigos: readonly string[]) =>
+    new Intl.ListFormat(idioma(), { type: 'conjunction' }).format(
+      codigos.map((c) => nombresDeIdioma.of(c) ?? c)
+    );
   const megas = (bytes: number) => `${unDecimal.format(bytes / 1024 ** 2)} MB`;
   const fechaDeEnvio = $derived(
     new Intl.DateTimeFormat(idioma(), { dateStyle: 'medium', timeStyle: 'short' })
@@ -83,6 +93,15 @@
   function minutosDeModelo(segundos: number): string {
     if (segundos < 60) return texto('modeloMenosDeUnMinuto');
     return `${texto('modeloUnos')} ${Math.round(segundos / 60)} ${texto('modeloMinutos')}`;
+  }
+
+  /** Lo medido: segundos por resumen en los que escriben, milisegundos por fragmento en los que leen. */
+  function lecturaDeModelo(genera: boolean, valor: number): string {
+    if (genera) return `${texto('modeloPrevision')} ${minutosDeModelo(valor)}.`;
+    return texto('velocidadFragmentos').replace(
+      '{n}',
+      unDecimal.format(1000 / Math.max(valor, 0.1))
+    );
   }
 
   function motivoDeRechazo(status: number): string {
@@ -166,7 +185,7 @@
         </div>
         <div>
           <dt>{texto('modeloIdiomas')}</dt>
-          <dd>{modelo.languages.length}: {modelo.languages.join(', ')}</dd>
+          <dd>{idiomasDe(modelo.languages)}</dd>
         </div>
       </dl>
 
@@ -177,7 +196,16 @@
         </p>
       {/if}
 
-      {#if modelo.generates && modelo.estimatedSeconds !== null}
+      {#if modelo.status === 'installed'}
+        <PruebaDeVelocidad
+          id={modelo.id}
+          nombre={modelo.name}
+          prueba={modelo.speed}
+          lectura={(valor) => lecturaDeModelo(modelo.generates, valor)}
+          {texto}
+          alMedir={() => alMedirModelo?.()}
+        />
+      {:else if modelo.generates && modelo.estimatedSeconds !== null}
         <p class="nb-ayuda">
           {texto('modeloPrevision')}
           {minutosDeModelo(modelo.estimatedSeconds)}
@@ -192,6 +220,9 @@
       {/each}
 
       {#if modelo.status === 'installing' && avance}
+        {#if avance.done >= avance.total}
+          <p class="nb-ayuda" role="status">{texto('velocidadMidiendo')}</p>
+        {/if}
         <p class="nb-cobertura" role="status">
           <strong>{megas(avance.done)}</strong>
           {texto('indiceDe')}
@@ -289,30 +320,13 @@
         </div>
       {/if}
 
-      {#if modeloPideAutorizar}
-        <div class="nb-modelo-confirmar" role="status">
-          <p class="nb-ayuda">
-            {texto('modeloSigueDesde')} <strong>{modeloPideAutorizar}</strong>{texto(
-              'modeloRedDeDistribucion'
-            )}
-            {texto('modeloQueSale')}
-            {modelo.whatIsSent}.
-          </p>
-          <div class="nb-acciones-diagnostico">
-            <Button onclick={() => alAutorizarModelo?.(modeloPideAutorizar ?? '')}>
-              {texto('modeloAutorizarYSeguir')}
-            </Button>
-          </div>
-        </div>
-      {/if}
-
-      {#if falloDeModelo}
-        <p class="nb-fallo" role="alert">
-          {falloDeModelo === 'DOCUMENT_CORRUPTED'
-            ? texto('modeloNoCoincide')
-            : traducirError(falloDeModelo)}
-        </p>
-      {/if}
+      <AvisosDeDescarga
+        pide={modeloPideAutorizar}
+        fallo={falloDeModelo}
+        queSale={modelo.whatIsSent}
+        {texto}
+        alAutorizar={alAutorizarModelo}
+      />
 
       {#if modelo.exceedsMemoryLimit}
         <p class="nb-ayuda" role="status">

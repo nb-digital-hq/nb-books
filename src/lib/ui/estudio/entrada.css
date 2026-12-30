@@ -1,0 +1,29 @@
+/* Los campos de texto de las tarjetas: los comparten crear una y corregirla. */
+.nb-entrada {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--nb-space-2) var(--nb-space-3);
+  border: 1px solid var(--m3c-outline-variant);
+  border-radius: var(--nb-radio-campo);
+  background: var(--m3c-surface-container-lowest);
+  color: var(--m3c-on-surface);
+  font: inherit;
+  font-size: var(--nb-text-md);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.nb-entrada::placeholder {
+  color: var(--m3c-on-surface-variant);
+}
+
+.nb-entrada:hover {
+  border-color: var(--m3c-outline);
+}
+
+.nb-entrada:focus {
+  border-color: var(--m3c-primary);
+  outline: 2px solid var(--m3c-primary);
+  outline-offset: -1px;
+}

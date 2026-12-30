@@ -20,6 +20,8 @@
 //! `philosophy.md`). Así una salida no puede afirmar que algo viene del documento
 //! sin que se pueda abrir el sitio del que viene.
 
+pub use nb_books_lector::comparar::normalizar;
+use nb_books_lector::comparar::sin_tildes;
 use serde::Serialize;
 use serde_json::Value;
 use ts_rs::TS;
@@ -568,32 +570,6 @@ fn deduplicar(conceptos: Vec<Concepto>) -> Vec<Concepto> {
         }
     }
     unicos
-}
-
-/// Para comparar dos textos sin que cuenten mayúsculas, tildes ni puntuación.
-pub fn normalizar(texto: &str) -> String {
-    sin_tildes(&texto.to_lowercase())
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn sin_tildes(texto: &str) -> String {
-    texto
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            otro => otro,
-        })
-        .collect()
 }
 
 #[cfg(test)]

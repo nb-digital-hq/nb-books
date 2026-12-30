@@ -1,6 +1,6 @@
 [package]
 name = "nb-books"
-version = "1.0.0"
+version = "1.1.0"
 description = "Plataforma de lectura, gestión documental y aprendizaje digital"
 authors = ["The NB Books Authors"]
 license = "Apache-2.0"
@@ -29,7 +29,16 @@ default-run = "nb-books"
 # --all-features` las sigue mirando, así que no se quedan sin lint ni sin
 # compilar en la verificación.
 [features]
+default = ["suite-copias", "suite-modelos", "suite-hub"]
 herramientas = []
+# Módulos removibles de NB Hub (contrato `integracion-suite.md`, `nb_suite::CONTRATO = "1.1"`).
+# Sin ellos NB Books compila y funciona igual: el buzón del tablero, Spotlight y la Agenda
+# solo usan archivos locales y vienen siempre; las copias cifradas `.nbbackup` y los modelos
+# de la ruta compartida se quitan con `--no-default-features`.
+suite-copias = ["nb-suite/copias"]
+# Acceso de la app al host de NB Hub: NB Mesh (`reading.sync`) y clave de copias por app.
+suite-hub = ["nb-suite/hub"]
+suite-modelos = ["nb-suite/modelos"]
 
 
 [[bin]]
@@ -66,8 +75,11 @@ default-members = [".", "lector"]
 [dependencies]
 nb-books-lector = { path = "lector", version = "1.0.0" }
 # Snapshot reproducible de nb-shared (ADR-017): contrato local e identidad persistente con NB Hub.
-nb-protocol = { version = "=1.0.0", path = "../vendor/nb-shared/crates/nb-protocol" }
-nb-capability = { version = "=1.0.0", path = "../vendor/nb-shared/crates/nb-capability", features = ["attachment"] }
+nb-protocol = { version = "=1.1.0", path = "../vendor/nb-shared/crates/nb-protocol" }
+nb-capability = { version = "=1.1.0", path = "../vendor/nb-shared/crates/nb-capability", features = ["attachment"] }
+# Fachada de módulos de NB Hub 1.1 (tablero, Spotlight, Agenda y, por features, `.nbbackup` y
+# modelos compartidos). Se compila desde el árbol hermano de NB Hub, como fija su contrato.
+nb-suite = { version = "=1.1.0", path = "../vendor/nb-shared/crates/nb-suite", default-features = false }
 # `protocol-asset` sirve las páginas ya rendidas desde la caché de la
 # aplicación. Es lo que evita que una página de PDF cruce el puente JSON
 # codificada en base64, que es lo que prohíbe data-flows.md. Su alcance está
@@ -201,6 +213,15 @@ tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 # trabajo. Se declara para poder construir un grupo con tope en lugar de dejar que
 # la inferencia use el global, que ocupa todos los núcleos.
 rayon = "1.12"
+# Ejecutar las voces de los locutores, que se publican en ONNX. **Autorizada por el
+# responsable del producto el 2026-12-28.** Es el mismo motor que usa NB Sound;
+# `load-dynamic` lo carga al escuchar a un locutor y no al arrancar, y sin él la
+# aplicación funciona igual. Candle no lee estos modelos.
+# Ver `docs/architecture/dependency-policy.md`, sección 3.10.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
+# Componer y descomponer tildes al preparar el texto de un locutor. **No añade ningún
+# crate**: ya estaba en el árbol, en la misma versión.
+unicode-normalization = "0.1.26"
 # Guardar el audio preparado de un libro. **Aprobadas el
 # 2026-09-18 con la aritmética delante**: el audio del modelo en crudo son 173 MB
 # por hora, así que un libro de diez horas son 1,7 GB y veinte libros se comen el

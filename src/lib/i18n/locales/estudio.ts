@@ -108,10 +108,6 @@ const es = {
   sinTarjetas:
     'Aquí aparecen las tarjetas y preguntas que guardes al estudiar un capítulo en el Lector.',
   sinConceptos: 'Aquí aparecen los conceptos que guardes al estudiar un capítulo en el Lector.',
-  mostrarRespuesta: 'Mostrar respuesta',
-  comprobar: 'Comprobar',
-  acierto: 'Correcta.',
-  fallo: 'No es esa. La correcta está marcada.',
   editar: 'Editar',
   guardar: 'Guardar',
   borrar: 'Borrar',
@@ -130,14 +126,7 @@ const es = {
   vocabularioTarjetasHechas:
     '{n} tarjetas nuevas en Estudio. {ya} ya estaban, y {sin} no tienen una definición disponible sin conexión.',
   // Repaso espaciado.
-  repasarHoy: 'Repasar hoy',
   todas: 'Todas',
-  sinPendientesHoy: 'No hay tarjetas pendientes de repasar hoy.',
-  calificacionAgain: 'Otra vez',
-  calificacionHard: 'Difícil',
-  calificacionGood: 'Bien',
-  calificacionEasy: 'Fácil',
-  calificarRepaso: 'Calificar recuerdo',
   intervaloActual: 'Intervalo',
   nueva: 'Nueva'
 };
@@ -245,10 +234,6 @@ export const TEXTOS_DE_ESTUDIO: Record<Idioma, Record<ClaveDeEstudio, string>> =
     sinTarjetas:
       'Flashcards and questions you save while studying a chapter in the Reader appear here.',
     sinConceptos: 'Concepts you save while studying a chapter in the Reader appear here.',
-    mostrarRespuesta: 'Show answer',
-    comprobar: 'Check',
-    acierto: 'Correct.',
-    fallo: 'Not that one. The correct one is marked.',
     editar: 'Edit',
     guardar: 'Save',
     borrar: 'Delete',
@@ -266,14 +251,7 @@ export const TEXTOS_DE_ESTUDIO: Record<Idioma, Record<ClaveDeEstudio, string>> =
     vocabularioTarjetasHechas:
       '{n} new cards in Study. {ya} were already there, and {sin} have no definition available offline.',
     // Repaso espaciado.
-    repasarHoy: 'Review today',
     todas: 'All',
-    sinPendientesHoy: 'No flashcards are due for review today.',
-    calificacionAgain: 'Again',
-    calificacionHard: 'Hard',
-    calificacionGood: 'Good',
-    calificacionEasy: 'Easy',
-    calificarRepaso: 'Rate recall',
     intervaloActual: 'Interval',
     nueva: 'New'
   },
@@ -377,10 +355,6 @@ export const TEXTOS_DE_ESTUDIO: Record<Idioma, Record<ClaveDeEstudio, string>> =
     sinTarjetas:
       'Aqui aparecem os cartões e perguntas que você salvar ao estudar um capítulo no Leitor.',
     sinConceptos: 'Aqui aparecem os conceitos que você salvar ao estudar um capítulo no Leitor.',
-    mostrarRespuesta: 'Mostrar resposta',
-    comprobar: 'Verificar',
-    acierto: 'Correta.',
-    fallo: 'Não é essa. A correta está marcada.',
     editar: 'Editar',
     guardar: 'Salvar',
     borrar: 'Apagar',
@@ -398,14 +372,7 @@ export const TEXTOS_DE_ESTUDIO: Record<Idioma, Record<ClaveDeEstudio, string>> =
     vocabularioTarjetasHechas:
       '{n} cartões novos em Estudo. {ya} já lá estavam, e {sin} não têm uma definição disponível sem ligação.',
     // Repaso espaciado.
-    repasarHoy: 'Rever hoje',
     todas: 'Todas',
-    sinPendientesHoy: 'Não há cartões pendentes de revisão hoje.',
-    calificacionAgain: 'Outra vez',
-    calificacionHard: 'Difícil',
-    calificacionGood: 'Bom',
-    calificacionEasy: 'Fácil',
-    calificarRepaso: 'Classificar memória',
     intervaloActual: 'Intervalo',
     nueva: 'Novo'
   }

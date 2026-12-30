@@ -88,6 +88,7 @@
 
 <style>
   .nb-spinner-contenedor {
+    --nb-spinner-color: var(--nb-spinner-tinta, var(--m3c-primary));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -110,8 +111,8 @@
   .nb-spinner {
     width: var(--nb-spinner-tamano);
     height: var(--nb-spinner-tamano);
-    border: 3px solid color-mix(in srgb, var(--m3c-primary) 20%, transparent);
-    border-top-color: var(--m3c-primary);
+    border: 3px solid color-mix(in srgb, var(--nb-spinner-color) 20%, transparent);
+    border-top-color: var(--nb-spinner-color);
     border-radius: var(--nb-radius-full);
     animation: nb-giro 0.8s linear infinite;
   }
@@ -128,8 +129,8 @@
   @media (prefers-reduced-motion: reduce) {
     .nb-spinner {
       animation: none;
-      border-top-color: var(--m3c-primary);
-      border-right-color: var(--m3c-primary);
+      border-top-color: var(--nb-spinner-color);
+      border-right-color: var(--nb-spinner-color);
     }
   }
 

@@ -134,6 +134,7 @@ describe('el criterio de teclado', () => {
         tipo: 'anotar',
         clase: 'note',
         cita: 'El coronel Aureliano Buendía había de recordar aquella tarde remota. Macondo era entonces una aldea de veinte casas de barro.',
+        antes: 'Muchos años después, frente al pelotón de fusilamiento.',
         cuerpo: 'Aquí empieza el tiempo circular de la novela.'
       }
     ]);
@@ -443,6 +444,11 @@ describe('la carcasa se retira entera y vuelve sin perder la posición', () => {
     const salida = teclear(estado, [tecla('Escape')]);
     expect(salida.estado.pantallaCompleta).toBe(false);
     expect(salida.efectos).toEqual([{ tipo: 'pantalla-completa', activa: false }]);
+
+    // Y con el mismo botón vuelve también la carcasa, igual que con Escape.
+    const otraVez = teclear(estado, [tecla('F11')]);
+    expect(otraVez.estado.pantallaCompleta).toBe(false);
+    expect(otraVez.estado.inmersivo).toBe(false);
   });
 });
 
@@ -521,11 +527,23 @@ describe('la barra ofrece lo que aplica y nada más', () => {
 
 describe('la selección libre con el ratón', () => {
   it('la cita es el texto exacto, y moverse con el teclado la suelta', async () => {
-    const { seleccionarLibre, citaSeleccionada, aplicar, estadoInicial } = await import('./estado');
+    const {
+      antesDeLaCita,
+      LARGO_DE_ANTES,
+      seleccionarLibre,
+      citaSeleccionada,
+      aplicar,
+      estadoInicial
+    } = await import('./estado');
     const { COMANDOS } = await import('./comandos');
     const base = estadoInicial(LOCATOR, BLOQUES);
     const libre = seleccionarLibre(base, 1, 0, '  una   frase ');
     expect(citaSeleccionada(libre)).toBe('una frase');
+    expect(antesDeLaCita(seleccionarLibre(base, 1, 1, 'con', 'noche soñó '))).toBe('noche soñó ');
+    // Por bloques, lo de antes son los bloques de antes.
+    expect(antesDeLaCita({ ...base, cursor: 1, ancla: 1 })).toBe(
+      BLOQUES[0]?.texto.slice(-LARGO_DE_ANTES)
+    );
     expect(libre.ancla).toBe(0);
     expect(libre.cursor).toBe(1);
     const bajar = COMANDOS.find((c) => c.id === 'bloque-siguiente');

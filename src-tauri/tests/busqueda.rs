@@ -1225,6 +1225,15 @@ fn el_indice_solo_se_comprueba_si_la_sesion_anterior_no_cerro_bien() {
         [&edicion.id],
     )
     .expect("fragmento");
+    // Lo largo que es un libro sale de aquí: el que no tiene texto no vuelve.
+    let pedidas = [edicion.id.clone(), "sin-texto".to_owned()];
+    let largos = nb_books_lib::browse::lengths(&conn, &pedidas).expect("largos");
+    assert_eq!(largos.len(), 1);
+    assert_eq!(
+        (&largos[0].edition_id, largos[0].fragments),
+        (&edicion.id, 1)
+    );
+
     assert_eq!(search::cierre_anterior(&conn), CierreAnterior::SinMarca);
     assert!(
         search::repair_index_si_hace_falta(&conn, CierreAnterior::SinMarca)
@@ -1280,8 +1289,8 @@ fn el_presupuesto_de_disco_se_nota_en_la_medida_que_consulta_el_indexador() {
     assert_eq!(vacia.documents_bytes, 0);
     assert_eq!(vacia.percent_of_documents, 0.0);
 
-    // Un documento que pesa poco y una caché que pesa mucho: lo derivado se
-    // pasa del presupuesto, que es la situación que el freno existe para ver.
+    // Un documento que pesa poco y una caché que pesa mucho: lo derivado se pasa del
+    // porcentaje, pero en una biblioteca tan pequeña manda el piso y no se frena.
     conn.execute_batch(
         "INSERT INTO works (id, canonical_title) VALUES ('w1', 'Obra');
          INSERT INTO editions (id, work_id, title) VALUES ('e1', 'w1', 'Obra');
@@ -1301,11 +1310,20 @@ fn el_presupuesto_de_disco_se_nota_en_la_medida_que_consulta_el_indexador() {
     assert_eq!(pasada.documents_bytes, 1024);
     assert!(
         pasada.percent_of_documents > pasada.budget_percent,
-        "lo derivado ocupa {:.0} % de los documentos y el presupuesto es {:.0} %: \
-         el indexador tendría que frenarse",
-        pasada.percent_of_documents,
-        pasada.budget_percent
+        "{pasada:?}"
     );
+    assert_eq!(pasada.tope(), nb_books_lib::diagnostics::PISO_DERIVADO);
+    assert!(pasada.caben(0));
+    assert!(!pasada.caben(pasada.tope()));
+
+    // En una biblioteca grande manda el porcentaje.
+    let grande = nb_books_lib::diagnostics::DerivedStorage {
+        documents_bytes: 100 << 30,
+        derived_bytes: 21 << 30,
+        ..pasada
+    };
+    assert_eq!(grande.tope(), 20 << 30);
+    assert!(!grande.caben(0));
 }
 
 /// La forma del índice está escrita en dos sitios, y tienen que decir lo mismo.

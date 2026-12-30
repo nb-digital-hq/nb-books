@@ -155,6 +155,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--nb-space-2);
+    max-width: 100%;
   }
 
   .nb-menu-selector.nb-menu-ancho {
@@ -172,6 +173,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--nb-space-2);
+    min-width: 0;
     min-height: 2.375rem;
     padding: 0 var(--nb-space-4);
     border: 1px solid var(--m3c-outline-variant);

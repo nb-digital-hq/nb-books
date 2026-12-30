@@ -14,7 +14,8 @@ de verdad:
   2. Píxeles de imagen descodificados acotados (miniaturas de 400 px y no
      originales de 600x900 / 800x1200 que inflan la memoria a 183 MB).
   3. Capas de composición permanentes (cero elementos con will-change en reposo).
-  4. Fotogramas: se registran y formatean sin decidir aprobado/suspenso, ya que
+  4. El librero: todos los títulos van de canto y dentro de su lomo.
+  5. Fotogramas: se registran y formatean sin decidir aprobado/suspenso, ya que
      el intervalo entre fotogramas lo marca también el compositor del escritorio
      (pregunta abierta I14).
 
@@ -111,6 +112,9 @@ def ejecutar_recorrido_en_ventana():
                 puente_path,
                 "--capitulo",
                 "100",
+                # Un título que hay que recortar en su lomo: si no, no se mira el corte.
+                "--opciones",
+                '{"tituloLargo":true}',
             ],
             cwd=RAIZ,
             check=True,
@@ -317,6 +321,34 @@ def ejecutar_recorrido_en_ventana():
         resultados.biblioteca = { error: 'botón Biblioteca no encontrado' };
       }
 
+      // --- El librero: el título de cada lomo, de canto y dentro de él. Solo se ve en
+      //     este motor: Chromium dibuja bien lo que aquí salía tumbado (2026-12-28).
+      document.querySelector('button[aria-label="Ver como librero"]')?.click();
+      await aparece('.nb-tomo');
+      await esperar(600);
+      const lomos = [...document.querySelectorAll('.nb-tomo')];
+      resultados.librero = {
+        lomos: lomos.length,
+        anchos: lomos.filter((l) => l.offsetWidth >= 56).length,
+        fuera: lomos.filter((l) => {
+          const titulo = l.querySelector('.nb-tomo-titulo > span');
+          if (!titulo) return true;
+          // De canto es más alto que ancho. Se mide el texto y no su caja, que recorta.
+          const texto = document.createRange();
+          texto.selectNodeContents(titulo);
+          const { width, height } = texto.getBoundingClientRect();
+          return width >= height || titulo.offsetWidth > l.offsetWidth;
+        }).length,
+        cortados: lomos.filter((l) =>
+          l.querySelector('.nb-tomo-titulo[data-dos] > span')?.textContent.endsWith('…')
+        ).length,
+        // Lo que pasa del segundo renglón no se ve: tiene que decirlo con sus puntos.
+        mudos: lomos.filter((l) => {
+          const t = l.querySelector('.nb-tomo-titulo[data-dos] > span');
+          return t && t.scrollWidth > t.clientWidth + 1 && /\s/.test(t.textContent.trim());
+        }).length
+      };
+
       // --- 3. LECTOR ---
       destino('Inicio')?.click();
       await aparece('.nb-inicio');
@@ -488,6 +520,18 @@ for clave, etiqueta, presupuesto_px in vistas_esperadas:
         f"mediana: {mediana_f} ms, p95: {p95_f} ms, peor: {peor_f} ms, largos (>20ms): {largos_f}"
     )
 
+librero = datos.get("librero")
+if librero is not None:
+    if not librero["anchos"]:
+        errores.append(f"Librero: ningún lomo ancho entre {librero['lomos']}; no se comprueba nada")
+    if librero["fuera"]:
+        errores.append(f"Librero: {librero['fuera']} de {librero['lomos']} títulos tumbados o fuera de su lomo")
+    if not librero["cortados"] and not librero["mudos"]:
+        errores.append("Librero: ningún título largo en dos renglones; no se comprueba el corte")
+    if librero["mudos"]:
+        errores.append(f"Librero: {librero['mudos']} de {librero['lomos']} títulos cortados sin puntos suspensivos")
+    lineas_informe.append(f"  [Librero]\n    Lomos: {librero['lomos']}, títulos fuera: {librero['fuera']}")
+
 if "--resumen" not in sys.argv:
     for linea in lineas_informe:
         print(linea)
@@ -498,6 +542,6 @@ if errores:
         print(f"  - {err}", file=sys.stderr)
     sys.exit(1)
 
-print("\nWebKitGTK: Inicio, Biblioteca y Lector cumplen los presupuestos de nodos, píxeles y capas.")
+print("\nWebKitGTK: Inicio, Biblioteca, Librero y Lector cumplen lo que se comprueba.")
 sys.exit(0)
 

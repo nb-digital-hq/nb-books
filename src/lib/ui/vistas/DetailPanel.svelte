@@ -13,6 +13,7 @@
   con el ratón, así que no hace falta inventar un segundo gesto para elegir.
 -->
 <script lang="ts">
+  import { tamanoDe } from '$core/tamano';
   import { porcentajeLeido } from '$core/progreso';
   import { editionDetails, urlPortada } from '$core/ipc';
   import { versionDePortada } from '$core/portadas.svelte';
@@ -40,6 +41,8 @@
   interface Props {
     item: BrowseItem | null;
     alAbrir?: (item: BrowseItem) => void;
+    /** Abre el preparador de audiolibros con este libro, esté abierto o no. */
+    alPrepararAudio?: (item: BrowseItem) => void;
     /**
      * Candidatos del catálogo abierto para completar esta ficha.
      *
@@ -84,6 +87,7 @@
   let {
     item,
     alAbrir,
+    alPrepararAudio,
     candidatos = [],
     buscandoEnLinea = false,
     errorEnLinea = null,
@@ -164,17 +168,16 @@
     }
   }
 
+  /** La copia que guarda NB Books se llama por su huella: no le dice nada a nadie. */
+  const PROPIO = /(^|\/)[0-9a-f]{64}\.\w+$/;
+
   const FORMATOS: Record<string, string> = {
     'application/epub+zip': 'EPUB',
     'application/pdf': 'PDF',
     'application/vnd.comicbook+zip': 'CBZ'
   };
 
-  function tamano(bytes: number): string {
-    const mb = bytes / (1024 * 1024);
-    const n = new Intl.NumberFormat(idioma(), { maximumFractionDigits: mb < 10 ? 1 : 0 });
-    return mb >= 1 ? `${n.format(mb)} MB` : `${n.format(bytes / 1024)} KB`;
-  }
+  const tamano = (bytes: number): string => tamanoDe(bytes, idioma());
 
   const loQueQueda = $derived(textoDeQueda(queda(ritmo, item?.progression ?? null)));
   const manuales = $derived(
@@ -307,6 +310,13 @@
       <Button variante="primario" onclick={() => alAbrir?.(item)}>
         {porcentaje !== null && porcentaje > 0 ? texto('continuar') : texto('leer')}
       </Button>
+      <!-- Un cómic son imágenes: no hay texto que decir. -->
+      {#if alPrepararAudio && item.mediaType !== 'application/vnd.comicbook+zip'}
+        <Button onclick={() => alPrepararAudio(item)}>
+          <Icon nombre="auriculares" tamano={18} />
+          {texto('prepararAudiolibro')}
+        </Button>
+      {/if}
     {/if}
 
     {#if detalles?.description}
@@ -361,13 +371,15 @@
           <dd>{detalles.subjects.join(', ')}</dd>
         </div>
       {/if}
-      {#each detalles?.files ?? [] as copia (copia.relativePath)}
+      {#each detalles?.files ?? [] as copia (`${copia.root}/${copia.relativePath}`)}
         <div>
           <dt>{texto('archivo')}</dt>
           <dd class="nb-dato-archivo">
             {FORMATOS[copia.mediaType] ?? copia.mediaType} · {tamano(copia.byteSize)}
             <span class="nb-dato-ruta" title={copia.relativePath}
-              >{copia.root} · {copia.relativePath}</span
+              >{PROPIO.test(copia.relativePath)
+                ? texto('archivoPropio')
+                : `${copia.root} · ${copia.relativePath}`}</span
             >
           </dd>
         </div>

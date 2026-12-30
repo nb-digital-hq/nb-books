@@ -217,6 +217,22 @@ Revisión registrada el **2026-09-22**, que es lo que la sección 4 exige para L
 Comprobado reproduciendo un Ogg Opus con **solo esos dieciocho** en la ruta de complementos, y comprobado al revés:
 sin el de Opus, GStreamer dice que falta el decodificador.
 
+### 3.10 `ort` y ONNX Runtime: las voces de los locutores
+
+**Autorizado por el responsable del producto el 2026-12-28.**
+
+| Qué          | Dato                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Crate        | `ort` 2.0.0-rc.15 (MIT/Apache-2.0), con `load-dynamic` y sin nada más: seis paquetes nuevos en el árbol             |
+| Biblioteca   | ONNX Runtime 1.32.0 (MIT), del paquete oficial de NuGet, con la huella fijada en `scripts/fetch-onnxruntime.mjs`   |
+| Peso         | 35 MB en Linux, 20 en Windows y 48 en macOS con Apple Silicon. Para Mac con Intel su autor no la publica          |
+| Para qué     | Ejecutar las voces de los locutores ([servicios de voz, 5.5](voice-services.md)). Candle no lee esos modelos       |
+| Cuándo carga | Al oír al primer locutor, nunca al arrancar. Sin ella la aplicación funciona igual y la pantalla lo dice           |
+
+Se usa la 1.32.0 y no la 1.31.1 de NB Sound porque abre estas voces en 0,2-0,3 s en vez de 1,6 s, que es lo que se
+espera al pulsar «leer». Alternativas descartadas: `tract` no ejecuta el generador de estas voces, y convertirlas a
+Candle obligaría a mantener una arquitectura más a mano.
+
 ## 4. Política de Licencias
 
 NB Books se publica bajo **Apache License 2.0** (ver [ADR-003](../adr/003-licensing-model.md)).

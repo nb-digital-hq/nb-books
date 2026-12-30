@@ -29,6 +29,14 @@ editionId: string,
  */
 title: string, 
 /**
+ * Sus autores, ya unidos, por lo mismo que el título.
+ */
+authors: string | null, 
+/**
+ * Si tiene portada que pedir.
+ */
+hasCover: boolean, 
+/**
  * Idioma de la edición, como etiqueta BCP-47, si se conoce.
  *
  * Está aquí por la voz. Sin él, leer en alto usaba la primera voz del

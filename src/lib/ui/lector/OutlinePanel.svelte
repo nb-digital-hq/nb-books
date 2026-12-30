@@ -16,6 +16,7 @@
 <script lang="ts">
   import { textos } from '$lib/i18n';
   import type { Locator, NavigationEntry } from '$lib/bindings';
+  import { indiceDeEntrada, indicePlano } from './posicion';
   import { tituloDeEntrada } from './titulosPagina';
 
   interface Props {
@@ -34,25 +35,12 @@
   /*
    * Una sola entrada es "aquí". Comparar solo el recurso marcaba todas las
    * páginas de un PDF (comparten el mismo) y todas las secciones de un capítulo
-   * con anclas. Entre las del mismo recurso gana la última que empieza antes de
-   * la posición actual; sin posiciones, la primera.
+   * con anclas.
    */
-  function aplanar(lista: NavigationEntry[]): NavigationEntry[] {
-    return lista.flatMap((e) => [e, ...aplanar(e.children ?? [])]);
-  }
   const entradaActual = $derived.by(() => {
     if (!actual) return null;
-    const mismas = aplanar(entradas).filter((e) => e.locator.href === actual.href);
-    const aqui = actual.locations?.position;
-    if (aqui != null) {
-      let elegida: NavigationEntry | null = null;
-      for (const e of mismas) {
-        const p = e.locator.locations?.position;
-        if (p != null && p <= aqui) elegida = e;
-      }
-      if (elegida) return elegida;
-    }
-    return mismas[0] ?? null;
+    const plano = indicePlano(entradas);
+    return plano[indiceDeEntrada(plano, actual)] ?? null;
   });
   function esAqui(entrada: NavigationEntry): boolean {
     return entrada === entradaActual;

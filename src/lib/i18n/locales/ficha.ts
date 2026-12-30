@@ -23,6 +23,7 @@ const es = {
   quitarCopia: 'Borrar también la copia que hizo la aplicación',
   quitarConfirmar: 'Quitar',
   noSeQuito: 'No se pudo quitar el documento.',
+  prepararAudiolibro: 'Preparar audiolibro',
   'campo-series_title': 'Serie',
   'campo-series_index': 'Número en la serie',
   'campo-description': 'Sinopsis'
@@ -44,6 +45,7 @@ export const TEXTOS_DE_LA_FICHA: Record<Idioma, typeof es> = {
     quitarCopia: 'Also delete the copy the application made',
     quitarConfirmar: 'Remove',
     noSeQuito: 'The document could not be removed.',
+    prepararAudiolibro: 'Prepare audiobook',
     'campo-series_title': 'Series',
     'campo-series_index': 'Number in the series',
     'campo-description': 'Synopsis'
@@ -62,6 +64,7 @@ export const TEXTOS_DE_LA_FICHA: Record<Idioma, typeof es> = {
     quitarCopia: 'Apagar também a cópia feita pela aplicação',
     quitarConfirmar: 'Remover',
     noSeQuito: 'Não foi possível remover o documento.',
+    prepararAudiolibro: 'Preparar audiolivro',
     'campo-series_title': 'Série',
     'campo-series_index': 'Número na série',
     'campo-description': 'Sinopse'

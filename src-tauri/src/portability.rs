@@ -137,6 +137,9 @@ pub struct Export {
     /// Conceptos guardados, con su procedencia.
     #[serde(default)]
     pub concepts: Vec<ConceptRow>,
+    /// Los nombres de cada libro que la persona ha unido o quitado (V50).
+    #[serde(default)]
+    pub name_changes: Vec<NameChangeRow>,
     /// Lo que salió hacia un proveedor de IA externo (V32), byte a byte.
     ///
     /// `ai/privacy.md` sección 3 lo quiere local, **exportable** y borrable, y hasta
@@ -191,6 +194,16 @@ pub struct StudyCardRow {
 
 fn facilidad_por_defecto() -> f64 {
     2.5
+}
+
+/// Una corrección de los nombres de un libro, tal y como viaja.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameChangeRow {
+    pub edition_id: String,
+    pub key: String,
+    /// Nulo si el nombre está quitado.
+    pub merged_into: Option<String>,
 }
 
 /// Un concepto guardado, tal y como viaja.
@@ -753,6 +766,18 @@ pub fn export(conn: &Connection) -> NbResult<Export> {
         },
     )?;
 
+    let name_changes = recolectar(
+        conn,
+        "SELECT edition_id, clave, une_a FROM ajustes_de_nombres ORDER BY edition_id, clave",
+        |row| {
+            Ok(NameChangeRow {
+                edition_id: row.get(0)?,
+                key: row.get(1)?,
+                merged_into: row.get(2)?,
+            })
+        },
+    )?;
+
     let concepts = recolectar(
         conn,
         "SELECT id, edition_id, name, kind, description, sources, provider, template,
@@ -824,7 +849,11 @@ pub fn export(conn: &Connection) -> NbResult<Export> {
             .filter(|s| {
                 !matches!(
                     s.key.as_str(),
-                    "mobile_server" | "backup_folder" | "backup_last_at" | "seguir_en_bandeja"
+                    "mobile_server"
+                        | "backup_folder"
+                        | "backup_last_at"
+                        | "seguir_en_bandeja"
+                        | "suite_board"
                 )
             })
             .collect(),
@@ -835,6 +864,7 @@ pub fn export(conn: &Connection) -> NbResult<Export> {
         vocabulary,
         study_cards,
         concepts,
+        name_changes,
         ai_sends,
     })
 }
@@ -1345,6 +1375,14 @@ pub fn import(conn: &mut Connection, export: &Export) -> NbResult<()> {
         .map_err(|e| fallo(&e))?;
     }
 
+    for n in &export.name_changes {
+        tx.execute(
+            "INSERT INTO ajustes_de_nombres (edition_id, clave, une_a) VALUES (?1, ?2, ?3)",
+            rusqlite::params![n.edition_id, n.key, n.merged_into],
+        )
+        .map_err(|e| fallo(&e))?;
+    }
+
     for c in &export.concepts {
         tx.execute(
             "INSERT INTO concepts (id, edition_id, name, kind, description, sources, provider,
@@ -1530,6 +1568,7 @@ pub fn clear_library(conn: &mut Connection) -> NbResult<()> {
          DELETE FROM vocabulary;
          DELETE FROM study_cards;
          DELETE FROM concepts;
+         DELETE FROM ajustes_de_nombres;
          DELETE FROM collection_items
            WHERE collection_id IN (SELECT id FROM collections WHERE origin = 'personal');
          DELETE FROM collections WHERE origin = 'personal';

@@ -20,6 +20,14 @@ sigue siendo la misma obra, con su progreso y sus anotaciones.
 Si añades o borras archivos en una carpeta importada, la aplicación lo detecta y actualiza la biblioteca, también
 con los cambios hechos mientras estaba cerrada.
 
+## Cuatro formas de verla
+
+Arriba a la derecha de la Biblioteca eliges cómo ver tus libros: en portadas, en lista, compacta o como **librero**.
+
+El librero es un mueble con tus libros de canto. Cada lomo toma los colores de su portada y es más ancho cuanto más
+largo es el libro. Puedes elegir la **madera** (nogal, roble, cerezo, pino, ébano o blanca) y la **decoración**
+(mixta, plantas, clásica, acogedora o ninguna). Los libros se abren y se seleccionan igual que en las otras vistas.
+
 ## Saltar a una letra
 
 Con la biblioteca ordenada por título o por autor, cuando ocupa varias páginas, aparece una fila de letras sobre

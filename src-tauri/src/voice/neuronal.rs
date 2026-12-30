@@ -11,15 +11,14 @@
 //! mucho sino si **tarda más de lo que dura lo que dice**, y eso depende del
 //! procesador, de cómo se compiló y de lo que la máquina esté haciendo a la vez.
 //!
-//! Así que se mide: al cargar, se sintetiza una frase corta y se calcula el factor
-//! de tiempo real. Si sale por encima de [`FACTOR_MAXIMO`], la voz se declara no
-//! disponible con su motivo y no se ofrece. Cuesta un segundo de cálculo por carga
-//! y ahorra ofrecer una narración que se corta cada dos párrafos, que es la clase
-//! de promesa que este proyecto no hace.
+//! Así que se mide: se sintetiza una frase corta y se calcula el factor de tiempo real.
+//! Si sale por encima de [`FACTOR_MAXIMO`], la voz se ofrece avisando de que es lenta.
+//! Se mide **una vez**, al instalarla, y se guarda en [`crate::medidas`]: hasta el
+//! 2026-12-28 se medía en cada carga y al abrir los ajustes de voz, y eran entre seis y
+//! quince segundos de procesador que se perdían al cerrar.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use candle_core::Device;
@@ -31,6 +30,7 @@ use super::fonemas::{self, Variante};
 use super::kokoro::{Kokoro, Voz};
 use crate::ai::presupuesto::Presupuesto;
 use crate::error::{NbError, NbResult};
+use crate::medidas::{Medidas, Prueba};
 
 /// Cuánto tarda en soltarse sin uso: dos minutos.
 ///
@@ -113,11 +113,9 @@ pub struct VistaDeLaVoz {
     /// Por qué no, cuando no: `NO_INSTALADA`, `NO_CABE`, `DEMASIADO_LENTA` o
     /// `NO_SE_CARGA`. Lo traduce la interfaz.
     pub reason: Option<&'static str>,
-    /// El factor de tiempo real **medido en esta máquina**, si ya se midió.
-    ///
-    /// Es lo que separa "no se ofrece porque sí" de "no se ofrece porque tarda
-    /// 1,7 veces lo que dura". La interfaz lo enseña.
-    pub factor: Option<f32>,
+    /// La prueba de velocidad de este equipo, si ya se hizo: cuántos segundos tarda por
+    /// cada segundo de audio. La interfaz la enseña siempre.
+    pub speed: Option<Prueba>,
     /// Cota: las voces del catálogo, compiladas en el binario.
     pub voices: Vec<super::SystemVoice>,
 }
@@ -143,8 +141,6 @@ struct Cargado {
     /// Las voces se cargan a demanda y se quedan: pesan 500 KB y volver a leerlas
     /// en cada párrafo sería leer el disco para nada.
     voces: Vec<(String, Voz)>,
-    /// Lo que la máquina dio al calibrar. Ver el encabezado del módulo.
-    factor: f32,
     uso: Instant,
 }
 
@@ -157,14 +153,15 @@ struct Cargado {
 /// quedaría sin comprobar. Es el mismo motivo por el que el índice vectorial tiene
 /// contrato: ver `ai::indice`.
 pub trait Sintetizador: Send + Sync {
-    /// Si el modelo está en disco.
-    fn instalada(&self) -> bool;
+    /// Si la voz pedida está en disco.
+    fn instalada(&self, voz: Option<&str>) -> bool;
     /// La revisión con la que se hace lo que se guarde.
-    fn revision(&self) -> &'static str;
-    /// El identificador de la voz que se usa cuando nadie elige.
-    fn voz_por_defecto(&self) -> String;
+    fn revision(&self, voz: Option<&str>) -> &'static str;
+    /// El identificador de la voz con la que se lee: la pedida si existe, y si no la que
+    /// corresponde a un texto en `idioma`.
+    fn elegir(&self, voz: Option<&str>, idioma: Option<&str>) -> String;
     /// El factor de tiempo real medido aquí, si ya se midió.
-    fn factor_medido(&self) -> Option<f32>;
+    fn factor_medido(&self, voz: Option<&str>) -> Option<f32>;
     /// Dice un texto.
     ///
     /// # Errors
@@ -186,19 +183,21 @@ pub trait Sintetizador: Send + Sync {
 }
 
 impl Sintetizador for VozNeuronal {
-    fn instalada(&self) -> bool {
+    fn instalada(&self, _voz: Option<&str>) -> bool {
         Self::instalada(self)
     }
-    fn revision(&self) -> &'static str {
+    fn revision(&self, _voz: Option<&str>) -> &'static str {
         self.modelo.revision
     }
-    fn voz_por_defecto(&self) -> String {
-        self.modelo
-            .voces
-            .first()
+    fn elegir(&self, voz: Option<&str>, _idioma: Option<&str>) -> String {
+        let voces = self.modelo.voces;
+        voces
+            .iter()
+            .find(|v| Some(v.id) == voz)
+            .or_else(|| voces.first())
             .map_or_else(String::new, |voz| voz.id.to_owned())
     }
-    fn factor_medido(&self) -> Option<f32> {
+    fn factor_medido(&self, _voz: Option<&str>) -> Option<f32> {
         Self::factor_medido(self)
     }
     fn sintetizar(&self, texto: &str, voz: Option<&str>, velocidad: f32) -> NbResult<Sonido> {
@@ -217,30 +216,39 @@ impl Sintetizador for VozNeuronal {
 
 /// La voz neuronal local.
 pub struct VozNeuronal {
+    /// Para el hilo que la suelta, que no debe mantenerla viva.
+    yo: Weak<Self>,
     modelo: &'static ModeloDeVoz,
     modelos: PathBuf,
     presupuesto: Mutex<Presupuesto>,
     /// El cerrojo es también el turno: quien sintetiza lo tiene.
     cargado: Mutex<Option<Cargado>>,
-    /// El último factor medido, **aunque el modelo se haya soltado**. El factor es
-    /// de la máquina y no de la carga: olvidarlo a los dos minutos de inactividad
-    /// quitaba el aviso de lento y la estimación de lo que tardará preparar.
-    ultimo_factor: Mutex<Option<f32>>,
+    /// Lo que se midió en este equipo. El factor es de la máquina y no de la carga.
+    medidas: Arc<Medidas>,
 }
 
 impl VozNeuronal {
     /// Prepara el proveedor. **No carga nada**: arrancar no es querer hablar.
     #[must_use]
     pub fn nueva(modelos: &Path, presupuesto: Presupuesto) -> Arc<Self> {
-        let proveedor = Arc::new(Self {
+        Self::con_medidas(modelos, presupuesto, Medidas::en_memoria())
+    }
+
+    /// Igual, con las medidas guardadas de este equipo.
+    #[must_use]
+    pub fn con_medidas(
+        modelos: &Path,
+        presupuesto: Presupuesto,
+        medidas: Arc<Medidas>,
+    ) -> Arc<Self> {
+        Arc::new_cyclic(|yo| Self {
+            yo: yo.clone(),
             modelo: &KOKORO_82M,
             modelos: modelos.to_path_buf(),
             presupuesto: Mutex::new(presupuesto),
             cargado: Mutex::new(None),
-            ultimo_factor: Mutex::new(None),
-        });
-        proveedor.vigilar();
-        proveedor
+            medidas,
+        })
     }
 
     /// El modelo que usa, para la interfaz y para instalarlo.
@@ -253,31 +261,6 @@ impl VozNeuronal {
     #[must_use]
     pub fn instalada(&self) -> bool {
         crate::ai::instalacion::instalado(&self.modelos, self.modelo)
-    }
-
-    /// Qué se puede hacer hoy con ella, **sin cargarla si ya se sabe que no**.
-    ///
-    /// Cargar para saber si cabe sería justo lo contrario de un tope de memoria.
-    #[must_use]
-    pub fn disponibilidad(&self) -> Disponibilidad {
-        if !self.instalada() {
-            return Disponibilidad::NoInstalada;
-        }
-        let tope = self.presupuesto().memoria;
-        if self.modelo.memoria > tope {
-            return Disponibilidad::NoCabe {
-                necesita: self.modelo.memoria,
-                tope,
-            };
-        }
-        let mut cargado = self.cargado.lock().unwrap_or_else(|p| p.into_inner());
-        match self.asegurar(&mut cargado) {
-            Err(_) => Disponibilidad::NoSeCarga,
-            Ok(actual) if actual.factor > FACTOR_MAXIMO => Disponibilidad::DemasiadoLenta {
-                factor: actual.factor,
-            },
-            Ok(_) => Disponibilidad::Lista,
-        }
     }
 
     /// Las voces que ofrece para un idioma, con el identificador con el que se piden.
@@ -402,10 +385,10 @@ impl VozNeuronal {
         Ok(archivo)
     }
 
-    /// Lo que se sabe **sin cargar nada**: instalada, si cabe, y el factor si ya se
-    /// midió en esta sesión. Ver `ipc::neural_voice`.
+    /// Qué se puede hacer hoy con ella, **sin cargar nada**: si está instalada, si cabe
+    /// y lo que dio la prueba de velocidad.
     #[must_use]
-    pub fn disponibilidad_sin_cargar(&self) -> Disponibilidad {
+    pub fn disponibilidad(&self) -> Disponibilidad {
         if !self.instalada() {
             return Disponibilidad::NoInstalada;
         }
@@ -422,25 +405,49 @@ impl VozNeuronal {
         }
     }
 
-    /// La vista sin cargar el modelo. Ver [`Self::disponibilidad_sin_cargar`].
-    #[must_use]
-    pub fn vista_sin_cargar(&self) -> VistaDeLaVoz {
-        self.vista_con(self.disponibilidad_sin_cargar())
+    /// Ejecuta la prueba de velocidad y guarda lo que dé.
+    ///
+    /// Carga el modelo si no lo estaba. Con dos pasadas y se queda la mejor: la primera
+    /// después de cargar paga traer los pesos a memoria, y eso no es la velocidad con
+    /// la que se narra.
+    ///
+    /// # Errors
+    ///
+    /// - [`NbError::ComponentUnavailable`] si no está instalada o no cabe en el tope de
+    ///   memoria.
+    /// - Los de cargar y sintetizar.
+    pub fn medir(&self) -> NbResult<Prueba> {
+        if self.modelo.memoria > self.presupuesto().memoria {
+            return Err(NbError::ComponentUnavailable);
+        }
+        let mut cargado = self.cargado.lock().unwrap_or_else(|p| p.into_inner());
+        if cargado.is_none() {
+            *cargado = Some(self.cargar()?);
+        }
+        let actual = cargado.as_mut().ok_or(NbError::Internal)?;
+        let voz = self.modelo.voces.first().ok_or(NbError::Internal)?.id;
+        let primera = Self::calibrar(actual, voz)?;
+        let factor = primera.min(Self::calibrar(actual, voz)?);
+        actual.uso = Instant::now();
+        self.medidas
+            .apuntar(self.modelo.id, self.modelo.revision, factor);
+        tracing::info!(factor, "prueba de velocidad de la voz neuronal");
+        self.prueba().ok_or(NbError::Internal)
     }
 
-    /// La vista para la interfaz, **midiendo** si hace falta. No carga el modelo si
-    /// no está instalado.
+    /// Lo que dio la última prueba de velocidad.
+    #[must_use]
+    pub fn prueba(&self) -> Option<Prueba> {
+        self.medidas.de(self.modelo.id, self.modelo.revision)
+    }
+
+    /// La vista para la interfaz. No carga nada.
     #[must_use]
     pub fn vista(&self) -> VistaDeLaVoz {
         self.vista_con(self.disponibilidad())
     }
 
     fn vista_con(&self, disponibilidad: Disponibilidad) -> VistaDeLaVoz {
-        let factor = self
-            .cargado
-            .try_lock()
-            .ok()
-            .and_then(|cargado| cargado.as_ref().map(|c| c.factor));
         VistaDeLaVoz {
             id: self.modelo.id,
             name: self.modelo.nombre,
@@ -452,10 +459,7 @@ impl VozNeuronal {
             installed: self.instalada(),
             ready: disponibilidad == Disponibilidad::Lista,
             reason: disponibilidad.motivo(),
-            factor: match disponibilidad {
-                Disponibilidad::DemasiadoLenta { factor } => Some(factor),
-                _ => factor,
-            },
+            speed: self.prueba(),
             voices: self
                 .modelo
                 .voces
@@ -476,7 +480,7 @@ impl VozNeuronal {
     /// un número sobre una espera de una hora.
     #[must_use]
     pub fn factor_medido(&self) -> Option<f32> {
-        *self.ultimo_factor.lock().unwrap_or_else(|p| p.into_inner())
+        self.prueba().map(|p| p.value)
     }
 
     /// Cambia el presupuesto; si ya no cabe, se suelta ahora.
@@ -513,9 +517,19 @@ impl VozNeuronal {
     }
 
     /// Carga el modelo si hace falta y devuelve lo cargado.
+    ///
+    /// Solo mide si este equipo no tiene ninguna medida, que es lo que pasa con un
+    /// modelo instalado antes de que se guardaran.
     fn asegurar<'a>(&self, cargado: &'a mut Option<Cargado>) -> NbResult<&'a mut Cargado> {
         if cargado.is_none() {
-            *cargado = Some(self.cargar()?);
+            let nuevo = self.cargar()?;
+            if self.prueba().is_none() {
+                let voz = self.modelo.voces.first().ok_or(NbError::Internal)?.id;
+                let factor = Self::calibrar(&nuevo, voz)?;
+                self.medidas
+                    .apuntar(self.modelo.id, self.modelo.revision, factor);
+            }
+            *cargado = Some(nuevo);
         }
         cargado.as_mut().ok_or(NbError::Internal)
     }
@@ -530,20 +544,14 @@ impl VozNeuronal {
         let mut cargado = Cargado {
             motor,
             voces: Vec::new(),
-            factor: 0.0,
             uso: Instant::now(),
         };
-        // La primera voz se carga aquí porque la calibración la necesita, y porque
-        // una carga que deja el modelo sin poder decir nada no es una carga.
+        // La primera voz se carga aquí porque la prueba de velocidad la necesita, y
+        // porque una carga que deja el modelo sin poder decir nada no es una carga.
         let primera = self.modelo.voces.first().ok_or(NbError::Internal)?.id;
         Self::voz_de(&mut cargado, &carpeta, primera)?;
-        cargado.factor = Self::calibrar(&cargado, primera)?;
-        *self.ultimo_factor.lock().unwrap_or_else(|p| p.into_inner()) = Some(cargado.factor);
-        tracing::info!(
-            ms = inicio.elapsed().as_millis(),
-            factor = cargado.factor,
-            "voz neuronal cargada y medida"
-        );
+        tracing::info!(ms = inicio.elapsed().as_millis(), "voz neuronal cargada");
+        self.vigilar();
         Ok(cargado)
     }
 
@@ -611,12 +619,17 @@ impl VozNeuronal {
         Ok(())
     }
 
-    /// El hilo que suelta el modelo cuando nadie lo usa.
+    /// El hilo que suelta el modelo cuando nadie lo usa. **Nace con cada carga** y muere
+    /// al soltarlo.
+    ///
+    /// Antes nacía con la aplicación y se iba en su primera vuelta si no había nada
+    /// cargado: quien elegía la voz pasado medio minuto se quedaba con sus 600 MB
+    /// ocupados hasta cerrar.
     ///
     /// Con una referencia débil: si el proveedor muere, el hilo termina en lugar de
     /// mantenerlo vivo, que es como un vigilante acaba sosteniendo lo que vigila.
-    fn vigilar(self: &Arc<Self>) {
-        let debil = Arc::downgrade(self);
+    fn vigilar(&self) {
+        let debil = Weak::clone(&self.yo);
         let _ = std::thread::Builder::new()
             .name("nb-voz-neuronal-inactividad".to_owned())
             .spawn(move || loop {
@@ -819,15 +832,14 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&carpeta);
     }
 
-    /// **Preguntar al arrancar no carga el modelo.** Con archivos del tamaño correcto
-    /// y contenido que no es un modelo, cargarlo falla; así que si la consulta sin
-    /// cargar dijera "no se carga", es que intentó cargar. Y la que mide, sí lo
-    /// intenta.
+    /// **Preguntar no carga el modelo, y medir sí.** Con archivos del tamaño correcto y
+    /// contenido que no es un modelo, cargarlo falla: si la consulta dijera otra cosa que
+    /// «lista», es que intentó cargar.
     ///
-    /// Antes solo existía la que mide, y el narrador la pedía en cada
-    /// arranque: 600 MB y una síntesis de calibración sin que nadie fuera a escuchar.
+    /// Hasta el 2026-12-28 la vista de Ajustes medía en cada visita: 600 MB y una síntesis
+    /// de calibración, entre seis y quince segundos, sin que nadie fuera a escuchar.
     #[test]
-    fn preguntar_sin_medir_no_carga_el_modelo() {
+    fn preguntar_no_carga_el_modelo_y_medir_si() {
         let carpeta = crate::paths::temporal_de_pruebas()
             .join(format!("nb-voz-sin-medir-{}", std::process::id()));
         std::fs::create_dir_all(carpeta.join(KOKORO_82M.id)).expect("carpeta");
@@ -838,15 +850,16 @@ mod pruebas {
         }
         let proveedor = VozNeuronal::nueva(&carpeta, presupuesto(8 * 1024 * 1024 * 1024));
 
-        assert_eq!(proveedor.disponibilidad_sin_cargar(), Disponibilidad::Lista);
+        assert_eq!(proveedor.disponibilidad(), Disponibilidad::Lista);
+        assert!(proveedor.vista().ready);
+        assert!(proveedor.prueba().is_none(), "midió sin que se lo pidieran");
         assert!(
-            proveedor.factor_medido().is_none(),
-            "midió sin que se lo pidieran"
+            proveedor.medir().is_err(),
+            "medir tiene que intentar cargarlo"
         );
-        assert_eq!(
-            proveedor.disponibilidad(),
-            Disponibilidad::NoSeCarga,
-            "la que mide tiene que intentar cargarlo"
+        assert!(
+            proveedor.prueba().is_none(),
+            "guardó una medida que no hizo"
         );
         let _ = std::fs::remove_dir_all(&carpeta);
     }

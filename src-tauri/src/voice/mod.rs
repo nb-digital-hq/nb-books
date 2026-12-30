@@ -42,8 +42,11 @@
 
 pub mod audio;
 pub mod catalogo;
+pub mod escucha;
 pub mod fonemas;
+pub mod frases;
 pub mod kokoro;
+pub mod locutores;
 pub mod neuronal;
 pub mod preparacion;
 pub mod tipos;
@@ -69,6 +72,22 @@ use ts_rs::TS;
 
 use crate::events::{DomainEvent, EventBus};
 use ssip::{Evento, Ssip};
+
+/// Cómo se llama una voz de los catálogos de la casa, por su identificador.
+///
+/// Nulo si no está en ninguno: una voz retirada, o la de un servicio de la persona.
+#[must_use]
+pub fn nombre_de(id: &str) -> Option<&'static str> {
+    locutores::catalogo::locutor(id)
+        .map(|l| l.nombre)
+        .or_else(|| {
+            catalogo::KOKORO_82M
+                .voces
+                .iter()
+                .find(|v| v.id == id)
+                .map(|v| v.nombre)
+        })
+}
 
 /// Cómo se identifica esta aplicación ante el servidor de síntesis.
 ///

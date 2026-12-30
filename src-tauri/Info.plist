@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>NB Books listens on your local network so your paired phones running NB Books Mobile can sync, only while you allow it in Devices.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_nbbooks._tcp</string>
+	</array>
+</dict>
+</plist>

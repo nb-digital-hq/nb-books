@@ -21,6 +21,7 @@ use nb_books_lib::db::Database;
 use nb_books_lib::error::{NbError, NbResult};
 use nb_books_lib::events::{DomainEvent, EventBus};
 use nb_books_lib::reader::DocumentProvider;
+use nb_books_lib::voice::escucha;
 use nb_books_lib::voice::neuronal::{Sintetizador, Sonido};
 use nb_books_lib::voice::preparacion::{Alcance, Preparador};
 
@@ -60,16 +61,16 @@ impl VozDeMentira {
 }
 
 impl Sintetizador for VozDeMentira {
-    fn instalada(&self) -> bool {
+    fn instalada(&self, _voz: Option<&str>) -> bool {
         true
     }
-    fn revision(&self) -> &'static str {
+    fn revision(&self, _voz: Option<&str>) -> &'static str {
         "revision-de-prueba"
     }
-    fn voz_por_defecto(&self) -> String {
-        "ef_dora".to_owned()
+    fn elegir(&self, voz: Option<&str>, _idioma: Option<&str>) -> String {
+        voz.unwrap_or("ef_dora").to_owned()
     }
-    fn factor_medido(&self) -> Option<f32> {
+    fn factor_medido(&self, _voz: Option<&str>) -> Option<f32> {
         Some(1.67)
     }
     fn sintetizar(&self, texto: &str, _voz: Option<&str>, _velocidad: f32) -> NbResult<Sonido> {
@@ -383,17 +384,18 @@ fn el_coste_se_dice_antes_de_empezar() {
     let _ = std::fs::remove_dir_all(destino);
 }
 
-/// Cancelar a la mitad **deja lo hecho utilizable**, marcado como parcial.
+/// Cancelar a la mitad **no deja nada**: ni fila, ni archivo, ni un audiolibro que
+/// parezca creado.
 #[test]
-fn cancelar_deja_lo_hecho_y_lo_dice() {
+fn cancelar_no_deja_un_audiolibro_a_medias() {
     let banco = banco("cancelar", Arc::new(VozDeMentira::nueva()));
     let (preparador, destino) = (&banco.preparador, &banco.destino);
 
     preparador
         .empezar(libro(&banco.edicion), None)
         .expect("empieza");
-    // Se cancela en cuanto haya empezado de verdad, no antes: cancelar sin nada
-    // hecho es otro caso, y es el de abajo.
+    // Se cancela en cuanto haya empezado de verdad: cancelar sin nada hecho no
+    // prueba que lo hecho se vaya.
     for _ in 0..200 {
         if preparador.en_curso().is_some_and(|c| c.done > 0) {
             break;
@@ -403,14 +405,58 @@ fn cancelar_deja_lo_hecho_y_lo_dice() {
     preparador.cancelar();
     esperar(preparador);
 
-    if let Some(preparado) = preparador
+    let quedo = preparador
         .preparado(&libro(&banco.edicion), None)
+        .expect("consulta");
+    // Si terminó antes de que llegara la cancelación, está entero; a medias, nunca.
+    assert!(
+        quedo.as_ref().is_none_or(|p| p.status == "ready"),
+        "quedó un audiolibro a medias"
+    );
+    let archivos = std::fs::read_dir(destino.join("audio"))
+        .map(|c| {
+            c.filter_map(Result::ok)
+                .filter(|a| a.path().is_file())
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        archivos,
+        usize::from(quedo.is_some()),
+        "quedó audio suelto en el disco"
+    );
+
+    let _ = std::fs::remove_dir_all(destino);
+}
+
+/// Volver a preparar y arrepentirse conserva lo que ya había.
+#[test]
+fn cancelar_conserva_lo_que_ya_estaba_preparado() {
+    let banco = banco("cancelar-otra-vez", Arc::new(VozDeMentira::nueva()));
+    let (preparador, destino) = (&banco.preparador, &banco.destino);
+    let alcance = capitulo(&banco.edicion, "c1.xhtml");
+
+    preparador.empezar(alcance.clone(), None).expect("empieza");
+    esperar(preparador);
+    let antes = preparador
+        .preparado(&alcance, None)
         .expect("consulta")
-    {
-        assert_eq!(preparado.status, "partial", "no dice que quedó a medias");
-        assert!(!preparado.marks.is_empty(), "no dejó nada utilizable");
-        assert!(Path::new(&preparado.path).is_file());
-    }
+        .expect("preparado");
+    let sonido = std::fs::read(&antes.path).expect("se lee");
+
+    preparador
+        .empezar(alcance.clone(), None)
+        .expect("empieza otra vez");
+    preparador.cancelar();
+    esperar(preparador);
+
+    let despues = preparador
+        .preparado(&alcance, None)
+        .expect("consulta")
+        .expect("sigue preparado");
+    assert_eq!(despues.status, "ready");
+    assert_eq!(despues.duration_ms, antes.duration_ms);
+    assert_eq!(std::fs::read(&despues.path).expect("se lee"), sonido);
 
     let _ = std::fs::remove_dir_all(destino);
 }
@@ -692,16 +738,16 @@ fn quitar_un_capitulo_preparado_deja_el_libro_entero() {
 struct VozQueSeRompe;
 
 impl Sintetizador for VozQueSeRompe {
-    fn instalada(&self) -> bool {
+    fn instalada(&self, _voz: Option<&str>) -> bool {
         true
     }
-    fn revision(&self) -> &'static str {
+    fn revision(&self, _voz: Option<&str>) -> &'static str {
         "revision-de-prueba"
     }
-    fn voz_por_defecto(&self) -> String {
-        "ef_dora".to_owned()
+    fn elegir(&self, voz: Option<&str>, _idioma: Option<&str>) -> String {
+        voz.unwrap_or("ef_dora").to_owned()
     }
-    fn factor_medido(&self) -> Option<f32> {
+    fn factor_medido(&self, _voz: Option<&str>) -> Option<f32> {
         Some(1.67)
     }
     fn sintetizar(&self, _texto: &str, _voz: Option<&str>, _velocidad: f32) -> NbResult<Sonido> {
@@ -834,4 +880,222 @@ fn lo_preparado_con_una_voz_retirada_se_borra_y_se_avisa_una_vez() {
         Some(1)
     );
     assert_eq!(preparador.aviso_de_audio_retirado().expect("aviso"), None);
+}
+
+/// Al quitar un libro se va también su audio, y el que hubiera quedado suelto se
+/// borra al arrancar. Lo de los demás libros y lo que no es audio no se toca.
+#[test]
+fn el_audio_de_un_libro_quitado_no_se_queda_en_el_disco() {
+    let banco = banco("audio-sin-libro", Arc::new(VozDeMentira::nueva()));
+    let preparador = &banco.preparador;
+    preparador
+        .empezar(capitulo(&banco.edicion, "c1.xhtml"), None)
+        .expect("empieza");
+    esperar(preparador);
+    let preparado = preparador
+        .preparado(&capitulo(&banco.edicion, "c1.xhtml"), None)
+        .expect("consulta")
+        .expect("preparado");
+    let suyo = std::path::PathBuf::from(&preparado.path);
+    let carpeta = suyo.parent().expect("carpeta").to_path_buf();
+    let suelto = carpeta.join("un-libro-que-no-esta-sha256-abc.opus");
+    let ajeno = carpeta.join("apuntes-mios.opus");
+    std::fs::write(&suelto, b"audio").expect("suelto");
+    std::fs::write(&ajeno, b"otra cosa").expect("ajeno");
+
+    // Al arrancar: solo se va lo que no es de ningún libro.
+    assert_eq!(preparador.barrer_sin_libro().expect("repaso"), 1);
+    assert!(!suelto.exists());
+    assert!(suyo.exists() && ajeno.exists());
+
+    // Al quitar un libro, solo lo suyo.
+    preparador.quitar_de(&["otro".to_owned()]);
+    assert!(suyo.exists());
+    preparador.quitar_de(std::slice::from_ref(&banco.edicion));
+    assert!(!suyo.exists() && ajeno.exists());
+}
+
+/// Una base vacía puede ser una recién rehecha tras un daño: no se borra lo que
+/// costó horas de preparar.
+#[test]
+fn con_la_biblioteca_vacia_no_se_borra_ningun_audio() {
+    let banco = banco("audio-base-vacia", Arc::new(VozDeMentira::nueva()));
+    let preparador = &banco.preparador;
+    preparador
+        .empezar(capitulo(&banco.edicion, "c1.xhtml"), None)
+        .expect("empieza");
+    esperar(preparador);
+    let preparado = preparador
+        .preparado(&capitulo(&banco.edicion, "c1.xhtml"), None)
+        .expect("consulta")
+        .expect("preparado");
+    banco
+        .db
+        .connection()
+        .expect("conexión")
+        .execute("DELETE FROM editions", [])
+        .expect("vacía");
+    assert_eq!(preparador.barrer_sin_libro().expect("repaso"), 0);
+    assert!(std::path::Path::new(&preparado.path).exists());
+}
+
+/// Las frases cubren el audio sin huecos, con su texto, y cada marca empieza y
+/// acaba con las suyas: es lo que ilumina la que suena.
+#[test]
+fn cada_frase_dice_cuando_suena_y_juntas_cubren_todo_el_audio() {
+    let banco = banco("frases", Arc::new(VozDeMentira::nueva()));
+    banco
+        .preparador
+        .empezar(libro(&banco.edicion), None)
+        .expect("empieza");
+    esperar(&banco.preparador);
+    let entrada = banco.preparador.estanteria(10, 0).expect("estantería");
+    assert_eq!(entrada.len(), 1);
+    assert!(entrada[0].whole && entrada[0].position_ms.is_none());
+
+    let suena = banco
+        .preparador
+        .audiolibro(&entrada[0].section_id)
+        .expect("consulta")
+        .expect("está");
+    let conn = banco.db.connection().expect("conexión");
+    let lineas = escucha::lineas(&conn, &suena.section_id, 0, 500).expect("frases");
+    assert_eq!(lineas.len(), suena.lines as usize);
+    assert!(lineas.iter().all(|l| !l.text.is_empty()));
+    let mut anterior = 0;
+    for linea in &lineas {
+        assert_eq!(linea.start_ms, anterior, "hay un hueco entre frases");
+        assert!(linea.end_ms > linea.start_ms);
+        anterior = linea.end_ms;
+    }
+    assert_eq!(anterior, suena.duration_ms);
+    for marca in &suena.marks {
+        assert!(lineas.iter().any(|l| l.start_ms == marca.start_ms));
+        assert!(lineas.iter().any(|l| l.end_ms == marca.end_ms));
+    }
+
+    // Y los capítulos del índice, seguidos, hasta el final y ya guardados: se
+    // escucha también con el documento en un disco desconectado.
+    let guardados: i64 = conn
+        .query_row("SELECT count(*) FROM audio_chapters", [], |f| f.get(0))
+        .expect("capítulos");
+    assert_eq!(guardados, 3);
+    let titulos: Vec<&str> = suena.chapters.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(
+        titulos,
+        ["Primer capítulo", "Segundo capítulo", "Tercer capítulo"]
+    );
+    assert_eq!(suena.chapters[0].end_ms, suena.chapters[1].start_ms);
+    assert_eq!(suena.chapters[2].end_ms, suena.duration_ms);
+
+    let _ = std::fs::remove_dir_all(&banco.destino);
+}
+
+/// Se sigue donde se dejó, y **también con otra voz**: el tiempo cambia y el sitio
+/// del libro no.
+#[test]
+fn se_sigue_escuchando_donde_se_dejo_aunque_cambie_la_voz() {
+    let banco = banco("escucha", Arc::new(VozDeMentira::nueva()));
+    let preparar = |voz: Option<&str>| {
+        banco
+            .preparador
+            .empezar(libro(&banco.edicion), voz.map(str::to_owned))
+            .expect("empieza");
+        esperar(&banco.preparador);
+        banco.preparador.estanteria(10, 0).expect("estantería")
+    };
+    let primera = preparar(None).remove(0);
+    let suena = banco
+        .preparador
+        .audiolibro(&primera.section_id)
+        .expect("consulta")
+        .expect("está");
+    let segundo = suena.chapters[1].start_ms;
+    let conn = banco.db.connection().expect("conexión");
+    escucha::apuntar(&conn, &primera.section_id, segundo + 500, None).expect("se apunta");
+
+    // Lo que se guarda es la frase, no el fragmento en el que cae.
+    let suena_ahora = escucha::linea_en(&conn, &primera.section_id, segundo + 500).expect("cuál");
+    let frase = escucha::lineas(&conn, &primera.section_id, suena_ahora, 1).expect("frase");
+    let cita: String = conn
+        .query_row(
+            "SELECT json_extract(anchor, '$.text.highlight') FROM audio_listening",
+            [],
+            |f| f.get(0),
+        )
+        .expect("ancla");
+    assert_eq!(cita, frase[0].text);
+
+    let otra_vez = banco
+        .preparador
+        .audiolibro(&primera.section_id)
+        .expect("consulta")
+        .expect("está");
+    assert_eq!(otra_vez.position_ms, segundo + 500);
+
+    // `created_at` tiene milisegundos: que la segunda sea de verdad posterior.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let estanteria = preparar(Some("otra_voz"));
+    assert_eq!(estanteria.len(), 1, "el mismo libro sale dos veces");
+    assert_ne!(estanteria[0].section_id, primera.section_id);
+    let nueva = banco
+        .preparador
+        .audiolibro(&estanteria[0].section_id)
+        .expect("consulta")
+        .expect("está");
+    assert_eq!(nueva.position_ms, segundo, "no siguió en el mismo capítulo");
+    assert_eq!(estanteria[0].position_ms, Some(segundo));
+
+    // Lo que el teléfono apuntó antes y cuenta ahora no pisa lo de después.
+    escucha::apuntar(
+        &conn,
+        &nueva.section_id,
+        0,
+        Some("2020-01-01T00:00:00.000Z"),
+    )
+    .expect("viejo");
+    assert_eq!(
+        banco.preparador.estanteria(10, 0).expect("lista")[0].position_ms,
+        Some(segundo)
+    );
+    escucha::apuntar(
+        &conn,
+        &nueva.section_id,
+        700,
+        Some("2099-01-01T00:00:00.000Z"),
+    )
+    .expect("nuevo");
+    assert_eq!(
+        banco.preparador.estanteria(10, 0).expect("lista")[0].position_ms,
+        Some(700)
+    );
+
+    let _ = std::fs::remove_dir_all(&banco.destino);
+}
+
+/// Llegar al final lo da por terminado, y volver a abrirlo empieza de nuevo.
+#[test]
+fn un_audiolibro_terminado_vuelve_a_empezar() {
+    let banco = banco("terminado", Arc::new(VozDeMentira::nueva()));
+    banco
+        .preparador
+        .empezar(libro(&banco.edicion), None)
+        .expect("empieza");
+    esperar(&banco.preparador);
+    let libro = banco.preparador.estanteria(10, 0).expect("lista").remove(0);
+    let conn = banco.db.connection().expect("conexión");
+
+    escucha::apuntar(&conn, &libro.section_id, libro.duration_ms / 2, None).expect("a medias");
+    assert!(!banco.preparador.estanteria(10, 0).expect("lista")[0].finished);
+    escucha::apuntar(&conn, &libro.section_id, libro.duration_ms, None).expect("al final");
+    assert!(banco.preparador.estanteria(10, 0).expect("lista")[0].finished);
+    let suena = banco
+        .preparador
+        .audiolibro(&libro.section_id)
+        .expect("consulta")
+        .expect("está");
+    assert_eq!(suena.position_ms, 0);
+    assert!(escucha::apuntar(&conn, "no-existe", 0, None).is_err());
+
+    let _ = std::fs::remove_dir_all(&banco.destino);
 }

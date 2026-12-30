@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { enFrases } from './frases';
+import { enFrases, frasesDe } from './frases';
 
 /** Un párrafo real, del corpus con el que se prueba todo lo demás. */
 const PARRAFO =
@@ -97,5 +97,85 @@ describe('otros idiomas', () => {
     // `Intl` salta con una etiqueta que no reconoce, y quedarse sin voz por eso
     // sería peor que segmentar con la reserva.
     expect(enFrases(PARRAFO, 'no-es-un-idioma').length).toBeGreaterThan(0);
+  });
+});
+
+describe('de los bloques a las frases que se dicen', () => {
+  it('en un libro, cada frase recuerda su párrafo y el vacío se salta', () => {
+    const frases = frasesDe(
+      [
+        {
+          texto:
+            'El faro de la isla llevaba más de diez años apagado. La lluvia caía sobre el muelle.'
+        },
+        { texto: '' },
+        { texto: 'Nadie recordaba quién lo encendía.' }
+      ],
+      'es'
+    );
+    expect(frases.map((f) => [f.escrita, f.bloque])).toEqual([
+      ['El faro de la isla llevaba más de diez años apagado.', 0],
+      ['La lluvia caía sobre el muelle.', 0],
+      ['Nadie recordaba quién lo encendía.', 2]
+    ]);
+  });
+
+  it('en una página fija, los renglones se dicen de corrido y sin cortar palabras', () => {
+    const renglones = [
+      'El informe resume los da-',
+      'tos del trimestre. La se-',
+      'gunda parte sigue.'
+    ];
+    const frases = frasesDe(
+      renglones.map((texto) => ({ texto })),
+      'es',
+      true
+    );
+    expect(frases.map((f) => f.dicha)).toEqual([
+      'El informe resume los datos del trimestre.',
+      'La segunda parte sigue.'
+    ]);
+    // Como está en la página, que es como se busca para señalarla, y dónde empieza.
+    expect(frases[0]?.escrita).toBe('El informe resume los da- tos del trimestre.');
+    expect(frases.map((f) => f.bloque)).toEqual([0, 1]);
+  });
+
+  it('en una página fija, el título no se dice pegado al párrafo que le sigue', () => {
+    const [texto, titulo] = [0.018, 0.036];
+    const frases = frasesDe(
+      [
+        { texto: 'Capítulo 1', alto: titulo },
+        { texto: 'E', alto: 0.05 },
+        { texto: 'l faro de la isla llevaba diez años', alto: texto },
+        { texto: 'apagado. Nadie recordaba ya quién', alto: texto },
+        { texto: 'lo encendía en aquel pueblo.', alto: texto }
+      ],
+      'es',
+      true
+    );
+    expect(frases.map((f) => [f.escrita, f.bloque])).toEqual([
+      ['Capítulo 1', 0],
+      ['E l faro de la isla llevaba diez años apagado.', 1],
+      ['Nadie recordaba ya quién lo encendía en aquel pueblo.', 3]
+    ]);
+  });
+
+  it('en una página fija, el pie de una lámina va aparte y la frase que la rodea, seguida', () => {
+    const renglones = [
+      'La niña subió por la',
+      'escalera mientras fuera',
+      'sonaban las campanas del puerto.'
+    ];
+    const pagina = (textos: string[], arribas: number[]) =>
+      frasesDe(
+        textos.map((texto, i) => ({ texto, alto: 0.02, arriba: arribas[i] })),
+        'es',
+        true
+      ).map((f) => f.escrita);
+    expect(pagina(['Vista del puerto, lámina 2', ...renglones], [0.1, 0.16, 0.19, 0.22])).toEqual([
+      'Vista del puerto, lámina 2',
+      renglones.join(' ')
+    ]);
+    expect(pagina(renglones, [0.1, 0.13, 0.6])).toEqual([renglones.join(' ')]);
   });
 });

@@ -158,10 +158,15 @@ export interface Marca {
 export interface Anotacion {
   id: string;
   clase: string;
-  /** Desplazamiento que resolvió el runtime, en puntos de código. */
-  inicio: number;
+  /**
+   * Desplazamiento que resolvió el runtime, en puntos de código. Nulo en un documento de
+   * páginas, que solo dice la página: ahí el sitio lo da la cita.
+   */
+  inicio: number | null;
   /** La cita, que es con lo que se comprueba que el sitio es el suyo. */
   cita: string;
+  /** Lo que precede a la cita, para distinguirla si se repite en la página. */
+  antes?: string;
 }
 
 /** Cuáles se pudieron colocar y cuáles no, que no es lo mismo que perderlas. */
@@ -169,6 +174,47 @@ export interface Colocacion {
   marcas: Marca[];
   /** Identificadores que no se pudieron colocar en el texto compuesto. */
   sinColocar: string[];
+}
+
+/**
+ * El tramo de una cita dentro de una página, o nulo si no está.
+ *
+ * Se compara sin espacios: la capa de texto de un PDF son trozos sueltos, y dónde
+ * separa cada uno no coincide siempre con el texto que da el motor. Si la cita se
+ * repite, gana aquella a la que precede más de lo que precedía a la elegida.
+ */
+function buscarCita(
+  proyectado: TextoProyectado,
+  cita: string,
+  antes: string
+): { inicio: number; fin: number } | null {
+  const origen: number[] = [];
+  const puntos = [...proyectado.texto].filter((c, i) => {
+    if (ESPACIO.test(c)) return false;
+    origen.push(i);
+    return true;
+  });
+  const buscada = [...cita].filter((c) => !ESPACIO.test(c));
+  const previo = [...antes].filter((c) => !ESPACIO.test(c));
+  if (buscada.length === 0) return null;
+  let mejor: { en: number; igual: number } | null = null;
+  for (let en = 0; en + buscada.length <= puntos.length; en += 1) {
+    if (!buscada.every((c, k) => puntos[en + k] === c)) continue;
+    let igual = 0;
+    while (
+      igual < previo.length &&
+      igual < en &&
+      puntos[en - 1 - igual] === previo[previo.length - 1 - igual]
+    ) {
+      igual += 1;
+    }
+    if (!mejor || igual > mejor.igual) mejor = { en, igual };
+  }
+  if (!mejor) return null;
+  const [primero, ultimo] = [origen[mejor.en], origen[mejor.en + buscada.length - 1]];
+  return primero === undefined || ultimo === undefined
+    ? null
+    : { inicio: primero, fin: ultimo + 1 };
 }
 
 /**
@@ -193,6 +239,12 @@ export function colocar(
   const sinColocar: string[] = [];
 
   for (const anotacion of anotaciones) {
+    if (anotacion.inicio === null) {
+      const tramo = buscarCita(proyectado, anotacion.cita, anotacion.antes ?? '');
+      if (tramo) marcas.push({ id: anotacion.id, clase: anotacion.clase, ...tramo });
+      else sinColocar.push(anotacion.id);
+      continue;
+    }
     const largo = [...anotacion.cita].length;
     // Una anotación sin cita no se puede comprobar, así que no se pinta: un
     // resaltado sin cita ya se rechaza al crearlo, y un marcador no
@@ -345,28 +397,31 @@ export function marcaEn(marcas: readonly Marca[], indice: number): Marca | null 
  *
  * * Las que el runtime no supo colocar en el documento. Ya salen marcadas en el
  *   panel; pintarlas en algún sitio sería inventarles uno.
- * * Las de otro capítulo, y las que no anclan por fragmento. Un `page` o un
- *   `time` no son coordenadas de este formato.
+ * * Las de otro capítulo u otra página. Un `time` no es una coordenada de un texto.
  * * Los **marcadores**, que no marcan un tramo sino un punto. Enseñar por dónde
  * vas es otra cosa y tiene su propio módulo: `trazos.ts`.
  */
 export function anotacionesDelCapitulo(
   entradas: readonly OutlineEntry[],
-  href: string
+  href: string,
+  pagina: number | null = null
 ): Anotacion[] {
   const salida: Anotacion[] = [];
   for (const entrada of entradas) {
     const posicion = entrada.position;
-    if (entrada.lost || !posicion || posicion.kind !== 'fragment') continue;
-    if (posicion.value.href !== href) continue;
+    if (entrada.lost || !posicion || posicion.kind === 'time') continue;
+    if (posicion.kind === 'page' ? posicion.value !== pagina : posicion.value.href !== href) {
+      continue;
+    }
     if (entrada.annotation.kind === 'bookmark') continue;
     const cita = entrada.annotation.target.text?.highlight ?? '';
     if (cita.length === 0) continue;
     salida.push({
       id: entrada.annotation.id,
       clase: entrada.annotation.kind,
-      inicio: posicion.value.offset,
-      cita
+      inicio: posicion.kind === 'page' ? null : posicion.value.offset,
+      cita,
+      antes: entrada.annotation.target.text?.before ?? ''
     });
   }
   return salida;

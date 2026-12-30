@@ -20,11 +20,13 @@
 import { save } from '@tauri-apps/plugin-dialog';
 
 import type {
-  EntityIndex,
-  EntityPlaces,
+  BookWorld,
+  NameChange,
   ReadingPace,
+  ReadingYear,
   SynchronizedAudio,
-  VocabularyCards
+  VocabularyCards,
+  WorldPassage
 } from '$lib/bindings';
 
 import { call } from './index';
@@ -40,22 +42,34 @@ export function synchronizedAudio(fileId: string, href: string): Promise<Synchro
 }
 
 /**
- * Los nombres del libro abierto, con dónde aparece cada uno.
+ * Quién sale en el libro abierto, dónde y con quién se cruza: hasta donde se ha
+ * leído, o en todo él con `whole`.
  *
  * Local y sin IA. La primera vez recorre el libro entero; las siguientes, mientras
- * siga abierto, contestan lo mismo sin recorrerlo.
+ * siga abierto, contestan sin recorrerlo.
  */
-export function bookEntities(fileId: string): Promise<EntityIndex> {
-  return call<EntityIndex>('book_entities', { fileId });
+export function bookWorld(fileId: string, whole: boolean): Promise<BookWorld> {
+  return call<BookWorld>('book_world', { fileId, whole });
 }
 
-/**
- * Dónde aparece un nombre del libro abierto, según el índice de búsqueda si está
- *. Se pide al desplegar el nombre y no con la lista: preguntarlo para
- * todos a la vez costaba segundos en los libros más largos de la biblioteca real.
- */
-export function entityPlaces(fileId: string, name: string): Promise<EntityPlaces> {
-  return call<EntityPlaces>('entity_places', { fileId, name });
+/** Los pasajes donde sale un nombre, o donde coincide con otro. */
+export function worldPassages(
+  fileId: string,
+  name: string,
+  otro: string | null,
+  whole: boolean
+): Promise<WorldPassage[]> {
+  return call<WorldPassage[]>('world_passages', { fileId, name, with: otro, whole });
+}
+
+/** Une un nombre a otro, lo quita o lo devuelve, y contesta cómo queda el libro. */
+export function changeBookName(
+  fileId: string,
+  name: string,
+  change: NameChange,
+  whole: boolean
+): Promise<BookWorld> {
+  return call<BookWorld>('change_book_name', { fileId, name, change, whole });
 }
 
 /**
@@ -85,4 +99,25 @@ export function vocabularyToCards(): Promise<VocabularyCards> {
  */
 export function readingPace(editionId: string): Promise<ReadingPace | null> {
   return call<ReadingPace | null>('reading_pace', { editionId });
+}
+
+/** Un año de lectura: el pedido, o el más reciente con lectura si es nulo. */
+export function readingYear(year: number | null, seed: number): Promise<ReadingYear> {
+  return call<ReadingYear>('reading_year', { year, seed });
+}
+
+/** Guarda la imagen del año donde el usuario diga. Falso si se cancela. */
+export async function saveYearImage(
+  imagen: Uint8Array,
+  nombre: string,
+  titulo: string
+): Promise<boolean> {
+  const destino = await save({
+    defaultPath: nombre,
+    title: titulo,
+    filters: [{ name: 'PNG', extensions: ['png'] }]
+  });
+  if (destino === null) return false;
+  await call<void>('save_year_image', { path: destino, image: Array.from(imagen) });
+  return true;
 }

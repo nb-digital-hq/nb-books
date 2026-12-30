@@ -11,6 +11,7 @@ import {
   anuncioDePosicion,
   capitulosPorRecurso,
   hayPosicion,
+  indiceDeEntrada,
   indicePlano,
   posicionDe
 } from './posicion';
@@ -146,7 +147,7 @@ describe('anuncio accesible de dónde estoy', () => {
     };
 
     const texto = anuncioDePosicion(posicion, 'Capítulo 1', etiquetas);
-    expect(texto).toBe('Capítulo 1. Capítulo 1 de 10. 10 %');
+    expect(texto).toBe('Capítulo 1 de 10. 10 %');
   });
 
   it('anuncia sólo página cuando no hay porcentaje ni capítulo', () => {
@@ -249,5 +250,41 @@ describe('títulos genéricos de página', () => {
     expect(esTituloDePagina('Página 12')).toBe(true);
     expect(esTituloDePagina('Página doce')).toBe(false);
     expect(esTituloDePagina(null)).toBe(false);
+  });
+});
+
+describe('qué entrada del índice es la de una posición', () => {
+  const paginas = Array.from({ length: 8 }, (_, i) => ({
+    title: `Página ${i + 1}`,
+    locator: locator('/', { position: i + 1 }),
+    children: []
+  }));
+
+  it('en un documento de páginas cada página es la suya, aunque compartan recurso', () => {
+    for (let pagina = 1; pagina <= 8; pagina += 1) {
+      expect(indiceDeEntrada(paginas, locator('/', { position: pagina }))).toBe(pagina - 1);
+    }
+  });
+
+  it('pasando a la siguiente se llega a la última página, sin quedarse en la segunda', () => {
+    let aqui: Locator | undefined = paginas[0]?.locator;
+    const vistas: number[] = [];
+    while (aqui) {
+      vistas.push(aqui.locations.position ?? 0);
+      aqui = paginas[indiceDeEntrada(paginas, aqui) + 1]?.locator;
+    }
+    expect(vistas).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('en un índice con saltos gana la última que ya empezó', () => {
+    const saltos = [paginas[0], paginas[4]].filter((e) => e !== undefined);
+    expect(indiceDeEntrada(saltos, locator('/', { position: 4 }))).toBe(0);
+    expect(indiceDeEntrada(saltos, locator('/', { position: 6 }))).toBe(1);
+  });
+
+  it('en un libro sin páginas se busca por recurso, y fuera del índice no hay ninguna', () => {
+    const libro = [entrada('Uno', 'c1.xhtml'), entrada('Dos', 'c2.xhtml')];
+    expect(indiceDeEntrada(libro, locator('c2.xhtml'))).toBe(1);
+    expect(indiceDeEntrada(libro, locator('portada.xhtml'))).toBe(-1);
   });
 });

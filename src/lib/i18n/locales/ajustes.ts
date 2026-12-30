@@ -53,6 +53,10 @@ const es = {
   movilApagado: 'Apagado: NB Books no escucha en ningún puerto.',
   movilSinPuerto:
     'No hay ningún puerto libre entre el 8831 y el 8899. Cierra lo que los esté usando y vuelve a intentarlo.',
+  movilCortafuegos:
+    'El cortafuegos del sistema bloquea a NB Books: tus teléfonos no podrán conectarse aunque el servidor esté encendido.',
+  movilCortafuegosPermitir: 'Permitir en el cortafuegos',
+  movilCortafuegosPidiendo: 'Esperando al sistema…',
   movilEmparejar: 'Conectar un teléfono',
   movilEmparejarAyuda: 'Abre NB Books Mobile y escanea este código desde la misma red local.',
   movilCodigoManual: 'Si no puedes escanearlo, escribe este código:',
@@ -97,8 +101,8 @@ const es = {
   actualizacionError: 'No se pudo consultar la última versión. Inténtalo más tarde.',
   aplicacion: 'NB Books',
   version: 'Versión',
-  esquema: 'Esquema',
-  estadoDelRuntime: 'Estado del runtime',
+  esquema: 'Versión de tus datos:',
+  estadoDelRuntime: 'Estado de la aplicación',
   estadoAyuda: 'Cómo está cada parte de la aplicación ahora mismo.',
   'componente-database': 'Base de datos',
   'componente-reader': 'Lector',
@@ -121,6 +125,8 @@ const es = {
   accesibilidad: 'Accesibilidad',
   idioma: 'Idioma',
   voz: 'Voz',
+  vozSeccion: 'Voz y audiolibros',
+  busquedaSeccion: 'Búsqueda',
   vozServidor: 'Servidor de voz',
   vozServidorEjemplo: 'localhost:8880/v1',
   vozEnClaro: 'Ese servidor está en tu red, no en este equipo',
@@ -168,7 +174,7 @@ const es = {
     'Lo que abres se sigue preparando igual, para que siempre puedas buscar dentro de lo que lees. Para que siga con el resto, sube el tope.',
   indiceTope: 'Espacio para la búsqueda',
   indiceTopeAyuda:
-    'Cuánto disco puede ocupar lo que la aplicación guarda aparte de tus libros, contado sobre lo que ocupan ellos. Con 40 % cabe una biblioteca entera indexada.',
+    'Cuánto disco puede ocupar lo que la aplicación guarda aparte de tus libros, contado sobre lo que ocupan ellos. Con 40 % cabe una biblioteca entera indexada, y una pequeña siempre tiene 2 GB.',
   indiceHasta: 'hasta',
   indicePausar: 'Pausar la indexación',
   indicePausarAyuda: 'Pausar no pierde lo ya indexado. Sirve para dejarle el disco a otra cosa.',
@@ -185,7 +191,7 @@ const es = {
   reapuntar: 'Decir dónde está ahora',
   revisar: 'Revisar dónde está todo',
   revisando: 'Revisando cada archivo de la biblioteca…',
-  vozCargando: 'Cargando la voz y midiendo cuánto tarda en este equipo…',
+  vozCargando: 'Mirando si la voz está instalada…',
   deDisponibles: 'disponibles de',
   ausentes: 'no están donde el catálogo dice.',
   exportar: 'Tu biblioteca en un archivo',
@@ -227,9 +233,6 @@ const es = {
   registroVacio: 'No hay registro que adjuntar.',
   sinRed: 'Modo sin red',
   sinRedAyuda: 'Con esto puesto nada sale del dispositivo, ni siquiera lo ya consentido.',
-  fotosAutores: 'Retratos de autores',
-  fotosAutoresAyuda:
-    'Descarga retratos desde el archivo libre de imágenes cuando no haya foto guardada en local.',
   sugerenciasEnInicio: 'Sugerencias en inicio',
   sugerenciasEnInicioAyuda:
     'Filas de materias, autores, colecciones y al azar, distintas en cada visita. Salen de tu biblioteca, sin red. Las novedades y lo que estás leyendo se ven siempre.',
@@ -245,7 +248,6 @@ const es = {
   traductorAyuda:
     'Vacío de fábrica y a propósito: traducir manda el texto que estás leyendo a un tercero, y elegir por ti a quién no nos corresponde. Usa un protocolo de traducción abierto: el servidor es software libre y se puede levantar en tu propio equipo.',
   autorizar: 'Autorizar',
-  permisosRapidos: 'Permisos de funciones en línea',
   permisosRapidosAyuda:
     'Todos los permisos de salida de red se conceden o revocan únicamente desde aquí.',
   permisoMetadatos: 'Metadatos y portadas (catálogo abierto de libros)',
@@ -319,6 +321,10 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     movilApagado: 'Off: NB Books is not listening on any port.',
     movilSinPuerto:
       'There is no free port between 8831 and 8899. Close whatever is using them and try again.',
+    movilCortafuegos:
+      "The system firewall is blocking NB Books: your phones won't be able to connect even with the server on.",
+    movilCortafuegosPermitir: 'Allow in the firewall',
+    movilCortafuegosPidiendo: 'Waiting for the system…',
     movilEmparejar: 'Connect a phone',
     movilEmparejarAyuda: 'Open NB Books Mobile and scan this code on the same local network.',
     movilCodigoManual: 'If you cannot scan it, enter this code:',
@@ -363,8 +369,8 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     actualizacionError: 'The latest version could not be checked. Try again later.',
     aplicacion: 'NB Books',
     version: 'Version',
-    esquema: 'Schema',
-    estadoDelRuntime: 'Runtime status',
+    esquema: 'Version of your data:',
+    estadoDelRuntime: 'App status',
     estadoAyuda: 'How each part of the application is doing right now.',
     'componente-database': 'Database',
     'componente-reader': 'Reader',
@@ -387,6 +393,8 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     accesibilidad: 'Accessibility',
     idioma: 'Language',
     voz: 'Voice',
+    vozSeccion: 'Voice and audiobooks',
+    busquedaSeccion: 'Search',
     vozServidor: 'Voice server',
     vozServidorEjemplo: 'localhost:8880/v1',
     vozEnClaro: 'That server is on your network, not on this machine',
@@ -434,7 +442,7 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
       'What you open is still prepared, so you can always search inside what you read. To go on with the rest, raise the limit.',
     indiceTope: 'Space for search',
     indiceTopeAyuda:
-      'How much disk what the app keeps besides your books may take, counted against what they take. At 40 % a whole library fits indexed.',
+      'How much disk what the app keeps besides your books may take, counted against what they take. At 40 % a whole library fits indexed, and a small one always has 2 GB.',
     indiceHasta: 'up to',
     indicePausar: 'Pause indexing',
     indicePausarAyuda:
@@ -452,7 +460,7 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     reapuntar: 'Say where it is now',
     revisar: 'Check where everything is',
     revisando: 'Checking every file in the library…',
-    vozCargando: 'Loading the voice and measuring how long it takes on this computer…',
+    vozCargando: 'Checking whether the voice is installed…',
     deDisponibles: 'available out of',
     ausentes: 'are not where the catalogue says.',
     exportar: 'Your library in one file',
@@ -494,9 +502,6 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     registroVacio: 'There is no log to attach.',
     sinRed: 'Offline mode',
     sinRedAyuda: 'With this on nothing leaves the device, not even what you already allowed.',
-    fotosAutores: 'Author portraits',
-    fotosAutoresAyuda:
-      'Download author portraits from the free image archive when no local photo is cached.',
     sugerenciasEnInicio: 'Suggestions on home',
     sugerenciasEnInicioAyuda:
       'Rows of subjects, authors, collections and random picks, different on each visit. They come from your library, with no network. What is new and what you are reading are always shown.',
@@ -512,7 +517,6 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     traductorAyuda:
       'Empty by default and on purpose: translating sends the text you are reading to a third party, and choosing that party for you is not ours to do. It uses an open translation protocol: the server is free software and can run on your own machine.',
     autorizar: 'Authorise',
-    permisosRapidos: 'Online feature permissions',
     permisosRapidosAyuda:
       'All outbound network permissions are granted or revoked solely from here.',
     permisoMetadatos: 'Metadata & covers (open book catalogue)',
@@ -582,6 +586,10 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     movilApagado: 'Desligado: o NB Books não escuta em nenhuma porta.',
     movilSinPuerto:
       'Não há nenhuma porta livre entre 8831 e 8899. Feche o que as estiver a usar e tente de novo.',
+    movilCortafuegos:
+      'A firewall do sistema bloqueia o NB Books: os seus telefones não se conseguirão ligar mesmo com o servidor ligado.',
+    movilCortafuegosPermitir: 'Permitir na firewall',
+    movilCortafuegosPidiendo: 'À espera do sistema…',
     movilEmparejar: 'Ligar um telefone',
     movilEmparejarAyuda: 'Abra o NB Books Mobile e leia este código na mesma rede local.',
     movilCodigoManual: 'Se não conseguir ler, escreva este código:',
@@ -626,8 +634,8 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     actualizacionError: 'Não foi possível consultar a última versão. Tente mais tarde.',
     aplicacion: 'NB Books',
     version: 'Versão',
-    esquema: 'Esquema',
-    estadoDelRuntime: 'Estado do runtime',
+    esquema: 'Versão dos seus dados:',
+    estadoDelRuntime: 'Estado do aplicativo',
     estadoAyuda: 'Como está cada parte do aplicativo agora.',
     'componente-database': 'Banco de dados',
     'componente-reader': 'Leitor',
@@ -650,6 +658,8 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     accesibilidad: 'Acessibilidade',
     idioma: 'Idioma',
     voz: 'Voz',
+    vozSeccion: 'Voz e audiolivros',
+    busquedaSeccion: 'Pesquisa',
     vozServidor: 'Servidor de voz',
     vozServidorEjemplo: 'localhost:8880/v1',
     vozEnClaro: 'Esse servidor está na tua rede, não neste equipamento',
@@ -697,7 +707,7 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
       'O que abres continua a ser preparado, para que possas sempre pesquisar dentro do que lês. Para continuar com o resto, sobe o limite.',
     indiceTope: 'Espaço para a pesquisa',
     indiceTopeAyuda:
-      'Quanto disco pode ocupar o que a aplicação guarda além dos teus livros, contado sobre o que eles ocupam. Com 40 % cabe uma biblioteca inteira indexada.',
+      'Quanto disco pode ocupar o que a aplicação guarda além dos teus livros, contado sobre o que eles ocupam. Com 40 % cabe uma biblioteca inteira indexada, e uma pequena tem sempre 2 GB.',
     indiceHasta: 'até',
     indicePausar: 'Pausar a indexação',
     indicePausarAyuda:
@@ -715,7 +725,7 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     reapuntar: 'Indicar onde está agora',
     revisar: 'Verificar onde está tudo',
     revisando: 'A verificar cada arquivo da biblioteca…',
-    vozCargando: 'A carregar a voz e a medir quanto demora neste computador…',
+    vozCargando: 'A ver se a voz está instalada…',
     deDisponibles: 'disponíveis de',
     ausentes: 'não estão onde o catálogo diz.',
     exportar: 'A Tua Biblioteca num Ficheiro',
@@ -758,9 +768,6 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     registroVacio: 'Não há registo para anexar.',
     sinRed: 'Modo sem rede',
     sinRedAyuda: 'Com isto ligado nada sai do dispositivo, nem sequer o já consentido.',
-    fotosAutores: 'Retratos de autores',
-    fotosAutoresAyuda:
-      'Descarrega retratos do arquivo livre de imagens quando não existir foto guardada em local.',
     sugerenciasEnInicio: 'Sugestões no início',
     sugerenciasEnInicioAyuda:
       'Filas de assuntos, autores, coleções e ao acaso, diferentes a cada visita. Saem da sua biblioteca, sem rede. As novidades e o que você está lendo aparecem sempre.',
@@ -776,7 +783,6 @@ export const TEXTOS_DE_AJUSTES: Record<Idioma, typeof es> = {
     traductorAyuda:
       'Vazio de origem e de propósito: traduzir envia o texto que estás a ler a um terceiro, e escolher por ti a quem não nos compete. Usa um protocolo de tradução aberto: o servidor é software livre e pode correr no teu próprio equipamento.',
     autorizar: 'Autorizar',
-    permisosRapidos: 'Permissões de funções online',
     permisosRapidosAyuda:
       'Todas as permissões de saída de rede são concedidas ou revogadas apenas a partir daqui.',
     permisoMetadatos: 'Metadados e capas (catálogo aberto de livros)',

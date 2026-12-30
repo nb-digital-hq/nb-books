@@ -1,0 +1,32 @@
+[package]
+name = "nb-distribution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+minisign-verify = "0.3.0"
+base64 = "0.22"
+tokio-util = { version = "0.7", features = ["rt"] }
+tar = { version = "0.4.46", default-features = false }
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+semver = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+ed25519-dalek = "2.2"
+blake2 = "0.10"
+
+[lints]
+workspace = true

@@ -7,6 +7,7 @@
 pub use nb_books_lector::{epub, error, security, zip};
 
 pub mod actualizacion;
+pub mod anio;
 pub mod annotations;
 pub mod artefactos;
 pub mod autores;
@@ -18,11 +19,11 @@ pub mod calibre;
 pub mod capacidades_compartidas;
 pub mod collections;
 pub mod copia_seguridad;
+pub mod cortafuegos;
 pub mod covers;
 pub mod db;
 pub mod diagnostics;
 pub mod enlace_hub;
-pub mod entidades;
 pub mod events;
 pub mod frecuencia_compartida;
 pub mod geometria;
@@ -33,6 +34,7 @@ pub mod ipc;
 pub mod portability;
 pub mod portadas;
 pub mod power;
+pub mod practica;
 pub mod recovery;
 pub mod repaso;
 pub mod secrets;
@@ -47,16 +49,19 @@ pub mod voice;
 pub mod ai;
 pub mod library;
 pub mod lookup;
+pub mod medidas;
 pub mod metadata;
 pub mod metadata_online;
 pub mod monitor;
 pub mod movil;
+pub mod mundo;
 pub mod net;
 pub mod notes;
 pub mod paths;
 pub mod perfil;
 pub mod reader;
 pub mod search;
+pub mod suite;
 pub mod vigia_hub;
 
 use tauri::{Emitter, Manager};
@@ -100,6 +105,8 @@ pub struct AppState {
     /// no entra en el registro de envíos. Comparte con ellos lo que sí es común:
     /// el tope de memoria y la disposición de instalación.
     pub voz_neuronal: std::sync::Arc<crate::voice::neuronal::VozNeuronal>,
+    /// La neuronal y los locutores detrás de un solo contrato: la voz pedida dice cuál.
+    pub voces: std::sync::Arc<crate::voice::locutores::Voces>,
     /// Quien prepara el audio de un capítulo o de un libro.
     ///
     /// Vive aquí y no dentro de la voz porque no es de la voz: es un trabajo de
@@ -154,6 +161,9 @@ pub struct AppState {
     pub enlace_hub: std::sync::Arc<crate::enlace_hub::Servicio>,
     /// Recurso compartido de frecuencia de copias automáticas con NB Hub.
     pub frecuencia_copia: Option<crate::frecuencia_compartida::RecursoFrecuencia>,
+    /// Carpeta de modelos de IA en uso: la ruta compartida de la suite si el módulo
+    /// `modelos` de NB Hub está compilado y se pudo adoptar, si no la propia.
+    pub carpeta_modelos: std::path::PathBuf,
 }
 
 /// Prepara **lo que la ventana necesita para existir**: rutas, observabilidad,
@@ -322,16 +332,47 @@ pub fn bootstrap() -> NbResult<(AppState, telemetry::TelemetryGuard)> {
         |_| crate::ai::presupuesto::Presupuesto::de_fabrica(crate::ai::hardware::nucleos()),
         |conn| crate::ai::presupuesto::Presupuesto::guardado(&conn),
     );
-    let ia = std::sync::Arc::new(crate::ai::subsistema::Subsistema::arrancar(
-        &paths.models(),
-        monitor.clone(),
-        presupuesto_de_ia,
-    ));
+    #[cfg(feature = "suite-modelos")]
+    let carpeta_modelos = crate::suite::modelos::carpeta(&paths);
+    #[cfg(not(feature = "suite-modelos"))]
+    let carpeta_modelos = paths.models();
+    // Lo que tarda cada modelo aquí. Se lee y no se mide: ver `medidas`.
+    let medidas = crate::medidas::Medidas::abrir(&paths.data.join("velocidades.json"));
+    let ia = std::sync::Arc::new(
+        crate::ai::subsistema::Subsistema::arrancar(
+            &carpeta_modelos,
+            monitor.clone(),
+            presupuesto_de_ia,
+        )
+        .con_medidas(std::sync::Arc::clone(&medidas)),
+    );
     // Con el mismo presupuesto que la IA: el tope de memoria es de la máquina, no
     // de cada subsistema, y dos topes distintos sumarían el doble sin que nadie lo
     // hubiera pedido.
-    let voz_neuronal =
-        crate::voice::neuronal::VozNeuronal::nueva(&paths.models(), presupuesto_de_ia);
+    let voz_neuronal = crate::voice::neuronal::VozNeuronal::con_medidas(
+        &carpeta_modelos,
+        presupuesto_de_ia,
+        std::sync::Arc::clone(&medidas),
+    );
+    let voces = std::sync::Arc::new(crate::voice::locutores::Voces {
+        neuronal: std::sync::Arc::clone(&voz_neuronal),
+        locutores: crate::voice::locutores::Locutores::nuevos(
+            &carpeta_modelos,
+            presupuesto_de_ia,
+            std::sync::Arc::clone(&medidas),
+        ),
+    });
+    if db
+        .connection()
+        .and_then(|conn| crate::ipc::aplicar_ajustes_de_locutores(&conn, &voces.locutores))
+        .is_err()
+    {
+        tracing::warn!("no se pudo leer cómo leen los locutores");
+    }
+    ia.medir_voces_con({
+        let voces = std::sync::Arc::clone(&voces);
+        Box::new(move |id| voces.medir(id))
+    });
     // El audio preparado vive en los datos y no en la caché -costó horas de
     // procesador, y una caché es justo lo que se puede borrar sin avisar- pero
     // cuenta contra el presupuesto de lo derivado, y por eso recibe las rutas
@@ -342,20 +383,27 @@ pub fn bootstrap() -> NbResult<(AppState, telemetry::TelemetryGuard)> {
             db: db.clone(),
             registry: std::sync::Arc::clone(&readers),
         }),
-        std::sync::Arc::clone(&voz_neuronal)
-            as std::sync::Arc<dyn crate::voice::neuronal::Sintetizador>,
+        std::sync::Arc::clone(&voces) as std::sync::Arc<dyn crate::voice::neuronal::Sintetizador>,
         &paths,
         bus.clone(),
     );
     // Lo preparado con una voz que el catálogo ya no tiene se retira al arrancar:
     // ver `Preparador::retirar_de_voces_retiradas`.
-    let voces: Vec<&str> = crate::voice::catalogo::KOKORO_82M
+    let conocidas: Vec<&str> = crate::voice::catalogo::KOKORO_82M
         .voces
         .iter()
         .map(|v| v.id)
+        .chain(
+            crate::voice::locutores::catalogo::LOCUTORES
+                .iter()
+                .map(|l| l.id),
+        )
         .collect();
-    if let Err(error) = audio.retirar_de_voces_retiradas(&voces) {
+    if let Err(error) = audio.retirar_de_voces_retiradas(&conocidas) {
         tracing::warn!(error = %error, "no se pudo revisar el audio preparado");
+    }
+    if let Err(error) = audio.barrer_sin_libro() {
+        tracing::warn!(error = %error, "no se pudo revisar el audio sin libro");
     }
 
     // Solo se registran proveedores de red; cada petición exige consentimiento.
@@ -396,17 +444,20 @@ pub fn bootstrap() -> NbResult<(AppState, telemetry::TelemetryGuard)> {
     // La generación de vectores: con el proveedor local del subsistema, el
     // índice de ADR-007 y los documentos por la misma consulta que el indexador.
     // No arranca ningún hilo hasta que alguien pida vectorizar algo.
-    let vectores = std::sync::Arc::new(crate::ai::generacion::Generador::new(
-        db.clone(),
-        std::sync::Arc::new(crate::ai::indice::EnLaBase::new(db.clone())),
-        std::sync::Arc::clone(&ia) as std::sync::Arc<dyn crate::ai::generacion::Vectorizador>,
-        std::sync::Arc::new(crate::ai::generacion::DeLaBiblioteca {
-            db: db.clone(),
-            registry: std::sync::Arc::clone(&readers),
-        }),
-        bus.clone(),
-        Some(paths.clone()),
-    ));
+    let vectores = std::sync::Arc::new(
+        crate::ai::generacion::Generador::new(
+            db.clone(),
+            std::sync::Arc::new(crate::ai::indice::EnLaBase::new(db.clone())),
+            std::sync::Arc::clone(&ia) as std::sync::Arc<dyn crate::ai::generacion::Vectorizador>,
+            std::sync::Arc::new(crate::ai::generacion::DeLaBiblioteca {
+                db: db.clone(),
+                registry: std::sync::Arc::clone(&readers),
+            }),
+            bus.clone(),
+            Some(paths.clone()),
+        )
+        .con_medidas(medidas),
+    );
 
     let (puente, movil) = preparar_movil(&db, &paths, &bus, &readers);
     let enlace_hub = crate::enlace_hub::Servicio::nuevo();
@@ -440,6 +491,7 @@ pub fn bootstrap() -> NbResult<(AppState, telemetry::TelemetryGuard)> {
 
     Ok((
         AppState {
+            carpeta_modelos,
             paths,
             db,
             cierre_anterior,
@@ -449,6 +501,7 @@ pub fn bootstrap() -> NbResult<(AppState, telemetry::TelemetryGuard)> {
             readers,
             voice: crate::voice::Narrator::start(bus_para_voz),
             voz_neuronal,
+            voces,
             audio,
             sessions: crate::reader::SessionStore::new(std::sync::Arc::new(
                 crate::reader::progress::ProgressTracker::new(db_para_progreso)
@@ -1103,6 +1156,26 @@ fn preparar_con_la_ventana_abierta(handle: &tauri::AppHandle) {
                 .iniciar(handle.clone(), estado.paths.clone(), recurso.clone());
             crate::frecuencia_compartida::escuchar(handle.clone(), recurso);
         }
+        // Buzón del tablero de NB Hub, Spotlight NB y Agenda (contrato de la suite 1.1).
+        // Acceso de la app al host de NB Hub: NB Mesh `reading.sync` y clave de copias.
+        #[cfg(feature = "suite-hub")]
+        crate::suite::hub::iniciar(estado.db.clone());
+        crate::suite::tablero::iniciar(
+            handle.clone(),
+            estado.db.clone(),
+            estado.paths.config.join(crate::suite::PREFERENCIAS_PUENTES),
+        );
+        #[cfg(feature = "suite-copias")]
+        crate::suite::copias::cargar_custodia();
+        // Presencia para las demás apps (esquema 1 del ADR-017 de NB Capital).
+        if let (Some(dir), Ok(exe)) = (
+            crate::suite::puentes::carpeta_apps(),
+            std::env::current_exe(),
+        ) {
+            if let Err(e) = crate::suite::puentes::publicar_presencia(&dir, &exe) {
+                tracing::info!(code = e.code(), "sin archivo de presencia de la suite");
+            }
+        }
         let db_copias = estado.db.clone();
         let paths_copias = estado.paths.clone();
         let _ = std::thread::Builder::new()
@@ -1253,6 +1326,10 @@ pub fn run() {
                             .status(200)
                             .header("Content-Type", mime)
                             .header("Cache-Control", "public, max-age=31536000, immutable")
+                            // La imagen de «Tu año» se compone en un lienzo, y sin
+                            // esto el webview no deja leer uno con portadas dentro.
+                            // Este protocolo solo lo alcanza esta ventana.
+                            .header("Access-Control-Allow-Origin", "*")
                             .body(bytes),
                         Err(crate::error::NbError::FileNotFound) => {
                             tauri::http::Response::builder()
@@ -1322,9 +1399,10 @@ pub fn run() {
             ipc::save_progress,
             ipc::flush_progress,
             ipc::synchronized_audio,
-            ipc::book_entities,
+            ipc::book_world,
             ipc::reading_pace,
-            ipc::entity_places,
+            ipc::world_passages,
+            ipc::change_book_name,
             ipc::rescan_roots,
             ipc::render_document,
             ipc::page_size,
@@ -1341,6 +1419,8 @@ pub fn run() {
             ipc::voice_stop,
             ipc::synthesize_speech,
             ipc::neural_voice,
+            ipc::announcers,
+            ipc::run_speed_test,
             ipc::synthesize_neural_speech,
             ipc::estimate_audio,
             ipc::sample_audio,
@@ -1352,6 +1432,11 @@ pub fn run() {
             ipc::audio_job,
             ipc::prepared_audio,
             ipc::forget_audio,
+            ipc::audio_chapters,
+            ipc::audiobooks,
+            ipc::audiobook,
+            ipc::audiobook_lines,
+            ipc::save_listening,
             ipc::allow_speech_host,
             ipc::speech_endpoint,
             ipc::speech_credential_status,
@@ -1371,6 +1456,9 @@ pub fn run() {
             ipc::import_duplicates,
             ipc::discard_pending_import,
             ipc::reading_stats,
+            ipc::reading_history,
+            ipc::reading_year,
+            ipc::save_year_image,
             ipc::home_rows,
             ipc::list_notes,
             ipc::create_note,
@@ -1384,6 +1472,8 @@ pub fn run() {
             ipc::browse_library,
             ipc::library_facets,
             ipc::library_shelves,
+            ipc::library_author,
+            ipc::library_lengths,
             ipc::search_status,
             ipc::search,
             ipc::reindex,
@@ -1437,7 +1527,9 @@ pub fn run() {
             ipc::save_study_cards,
             ipc::study_cards,
             ipc::review_study_card,
-            ipc::study_card_counts,
+            ipc::create_study_card,
+            ipc::study_challenges,
+            ipc::study_progress,
             ipc::edit_study_card,
             ipc::delete_study_card,
             ipc::save_concepts,
@@ -1457,7 +1549,10 @@ pub fn run() {
             ipc::mobile_state,
             ipc::mobile_set_enabled,
             ipc::mobile_pair,
+            ipc::mobile_firewall,
+            ipc::mobile_firewall_allow,
             ipc::mobile_devices,
+            ipc::mobile_position,
             ipc::mobile_revoke,
             ipc::mobile_release_control,
             ipc::reader_publish_state,
@@ -1468,7 +1563,21 @@ pub fn run() {
             ipc::copia_frecuencia_estado,
             ipc::copia_frecuencia,
             ipc::copia_estado,
-            ipc::copia_elegir_carpeta
+            ipc::copia_elegir_carpeta,
+            ipc::suite_estado,
+            ipc::suite_tablero,
+            ipc::suite_llave_estado,
+            ipc::suite_llave_usar,
+            ipc::suite_llave_olvidar,
+            ipc::suite_copia_restaurar,
+            ipc::suite_modelos,
+            ipc::suite_puentes,
+            ipc::suite_puente,
+            ipc::suite_meta_lectura,
+            ipc::suite_compra,
+            ipc::suite_musica,
+            ipc::suite_lecturas,
+            ipc::suite_abrir_ruta
         ])
         .build(tauri::generate_context!())
         .expect("el runtime de Tauri debe poder arrancar")

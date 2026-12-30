@@ -28,6 +28,8 @@ export {
 } from './contraste';
 export {
   cargarAjustes,
+  cargarAudiolibros,
+  cargarBiblioteca,
   cargarBuscador,
   cargarEstudio,
   cargarFicha,
@@ -42,7 +44,6 @@ export { default as Field } from './Field.svelte';
 export { default as Icon } from './Icon.svelte';
 export { default as IconButton } from './IconButton.svelte';
 export { CUANTOS_ICONOS, ICONOS, type NombreDeIcono } from './iconos';
-export { default as LibraryView } from './LibraryView.svelte';
 export { default as Logo } from './Logo.svelte';
 // El lector. Su vista, su superficie y sus paneles no se exportan desde
 // aquí: se cargan al abrir un documento, ver `diferidos.ts`. Desde aquí solo

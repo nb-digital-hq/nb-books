@@ -44,6 +44,10 @@ Abre **Tu Lectura** en la barra lateral para editar tu nombre, elegir una foto P
 tu actividad. Las cifras muestran los libros de tu biblioteca, las lecturas en curso y los minutos
 leídos hoy y en los últimos siete días. No se requiere cuenta.
 
+**Ver tu año** reúne un año de lectura: cada día en un calendario, los libros que terminaste, tu mejor día y algo que
+marcaste. Con **Crear imagen** guardas un resumen vertical o cuadrado; eliges si lleva las portadas y la frase, lo ves
+antes de guardarlo y no incluye tu nombre.
+
 Books guarda una copia reducida de la foto en este equipo. **Quitar foto** elimina esa copia.
 La exportación de la biblioteca incluye las preferencias, como el nombre, y la foto se configura
 en cada equipo.

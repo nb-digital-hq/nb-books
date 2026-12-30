@@ -11,7 +11,8 @@
   de teclado y no un apaño. Las dos acaban en el mismo comando.
 -->
 <script lang="ts">
-  import { idioma, mensajeDeError, textos } from '$lib/i18n';
+  import { idioma, mensajeDeError } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import { TEXTOS_DE_COPIAS } from '$lib/i18n/locales/copias';
   import type { ImportDuplicate, ImportRejection, ImportReport, ImportRun } from '$lib/bindings';
 
@@ -89,7 +90,7 @@
   // componente encima. `$derived` y no una constante: cambiar de idioma tiene
   // que repintar, y una constante capturaría el diccionario de un solo momento.
   const t = $derived({
-    ...textos().importar,
+    ...TEXTOS_DE_PANELES[idioma()].importar,
     ...TEXTOS_DE_COPIAS[idioma()],
     ...etiquetas
   } as Record<string, string>);
@@ -175,7 +176,7 @@
         <span class="nb-accion-icono"><Icon nombre="importar" tamano={22} /></span>
         <span class="nb-accion-texto">
           <strong>{texto('elegirArchivos')}</strong>
-          <small>{texto('ayuda')}</small>
+          <small>{texto('documentosAyuda')}</small>
         </span>
       </button>
     </div>
@@ -188,7 +189,7 @@
 
   <div class="nb-ruta-manual">
     <div class="nb-ruta-cuerpo">
-      <Field etiqueta={texto('ruta')} descripcion={texto('ayuda')}>
+      <Field etiqueta={texto('ruta')} descripcion={texto(alElegir ? 'ayuda' : 'ayudaSinElegir')}>
         {#snippet children({ id, 'aria-describedby': describedby })}
           <input
             {id}

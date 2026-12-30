@@ -4,9 +4,17 @@ use crate::{capability::Epoch, host::Credential};
 use std::time::Duration;
 use thiserror::Error;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 /// Tipos, framing y transportes del contrato local; no implementa reglas de aplicaciones propietarias. Módulo rendezvous.
 pub mod rendezvous;
+
+#[cfg(windows)]
+/// Identidad de ejecutables locales consultada sin abrir consola.
+pub mod procesos_windows;
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+/// Lista nativa de ejecutables en marcha, igual en todos los sistemas.
+pub mod procesos;
 
 #[cfg(unix)]
 mod unix;

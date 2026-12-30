@@ -13,7 +13,7 @@ espacio, el motivo aparece ahí y puedes ampliar el límite.
 ## No hay sonido en la lectura en voz alta
 
 * Para voces del sistema, comprueba que **Speech Dispatcher** esté instalado.
-* Para la voz neuronal, instálala desde Ajustes.
+* Para los locutores y la voz Kokoro, instálalos desde **Ajustes → Voz y audiolibros**.
 * Con la AppImage o el `.tar.gz`, el sistema necesita los complementos de GStreamer `base` y `good`.
 
 ## La aplicación no abre

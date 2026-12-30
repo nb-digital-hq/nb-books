@@ -30,7 +30,9 @@
   es cierta.
 -->
 <script lang="ts" module>
+  import { tamanoDe } from '$core/tamano';
   import type { BrowsePage, BrowseQuery } from '$lib/bindings';
+  import type PaginaAutorType from './biblioteca/PaginaAutor.svelte';
   import type PestanaAutoresType from './biblioteca/PestanaAutores.svelte';
   import type PestanaColeccionesType from './biblioteca/PestanaColecciones.svelte';
   import type PestanaSeriesType from './biblioteca/PestanaSeries.svelte';
@@ -58,6 +60,7 @@
   let ModuloSeriesCache: typeof PestanaSeriesType | null = null;
   let ModuloColeccionesCache: typeof PestanaColeccionesType | null = null;
   let ModuloAutoresCache: typeof PestanaAutoresType | null = null;
+  let ModuloPaginaAutorCache: typeof PaginaAutorType | null = null;
 </script>
 
 <script lang="ts">
@@ -69,6 +72,7 @@
   import { versionDePortada } from '$core/portadas.svelte';
   import { idioma, textos } from '$lib/i18n';
   import type {
+    AuthorOverview,
     AuthorPhotosLookup,
     BrowseFilter,
     BrowseItem,
@@ -85,6 +89,14 @@
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import Select from './Select.svelte';
+  import {
+    type Decoracion,
+    DECORACIONES,
+    escribirAspecto,
+    leerAspecto,
+    type Madera,
+    MADERAS
+  } from './librero/aspecto';
   import Spinner from './Spinner.svelte';
   import Cover from './vistas/Cover.svelte';
   import EmptyState from './vistas/EmptyState.svelte';
@@ -146,18 +158,37 @@
   /**
    * Modos de la vista, con su icono y su clave de texto.
    *
-   * Tres, y cada uno resuelve una pregunta distinta: la cuadrícula es para
+   * Cuatro, y cada uno resuelve una pregunta distinta: la cuadrícula es para
    * elegir mirando —portada grande y ficha—, el mosaico para reconocer de un
    * vistazo cuando ya sabes lo que buscas, y la lista para comparar por datos
-   * en columnas alineadas.
+   * en columnas alineadas. El librero es para mirar la biblioteca entera como lo
+   * que es: lomos en una estantería, más gruesos los libros más largos.
    */
   const MODOS = [
     ['cuadricula', 'cuadricula', 'cuadricula'],
     ['mosaico', 'mosaico', 'mosaico'],
-    ['lista', 'lista', 'lista']
+    ['lista', 'lista', 'lista'],
+    ['librero', 'biblioteca', 'librero']
   ] as const;
 
   type Modo = (typeof MODOS)[number][0];
+
+  const NOMBRE_DE_MADERA = {
+    nogal: 'maderaNogal',
+    roble: 'maderaRoble',
+    cerezo: 'maderaCerezo',
+    pino: 'maderaPino',
+    ebano: 'maderaEbano',
+    blanca: 'maderaBlanca'
+  } as const satisfies Record<Madera, string>;
+
+  const NOMBRE_DE_DECORACION = {
+    mixta: 'decoracionMixta',
+    plantas: 'decoracionPlantas',
+    clasica: 'decoracionClasica',
+    acogedora: 'decoracionAcogedora',
+    ninguna: 'decoracionNinguna'
+  } as const satisfies Record<Decoracion, string>;
 
   interface Props {
     /** Pide una ventana al runtime. Se inyecta para poder probar la vista sin puente. */
@@ -196,6 +227,9 @@
     alCambiarPagina?: (valor: number) => void;
 
     alCambiarModo?: (valor: Modo) => void;
+    /** Cómo es el librero, tal como se guarda: `madera:decoracion`. */
+    librero?: string;
+    alCambiarLibrero?: (valor: string) => void;
     /**
      * Cuántas obras hay detrás de cada filtro fijo.
      *
@@ -242,6 +276,13 @@
     /** Autoriza Wikimedia, purga búsquedas fallidas y relanza los retratos. */
     alActivarFotosAutores?: () => Promise<void>;
     alElegirEstanteria?: (filtro: BrowseFilter, nombre: string) => void;
+    /**
+     * El autor cuya página está abierta en la pestaña Autores, o nulo para la
+     * rejilla de autores. Vive en la carcasa para sobrevivir a cambiar de vista
+     * y a cerrar la aplicación, como la pestaña.
+     */
+    autorAbierto?: string | null;
+    cargarAutor?: (nombre: string) => Promise<AuthorOverview>;
     alCrearColeccion?: (nombre: string) => Promise<void> | void;
     /** Crea y devuelve la colección, para marcarla en el diálogo sin cerrarlo. */
     alCrearColeccionYDevolver?: (nombre: string) => Promise<CollectionSummary | null>;
@@ -275,6 +316,8 @@
     pagina = $bindable(1),
     alCambiarPagina,
     alCambiarModo,
+    librero = '',
+    alCambiarLibrero,
     facetas = null,
     alCambiarOrden,
     estanteriaActiva = null,
@@ -291,6 +334,8 @@
     alAbrirAjustes,
     alActivarFotosAutores,
     alElegirEstanteria,
+    autorAbierto = $bindable<string | null>(null),
+    cargarAutor,
     alCrearColeccion,
     alCrearColeccionYDevolver,
     alAsignarColecciones,
@@ -342,6 +387,7 @@
   let ModuloSeries = $state(ModuloSeriesCache);
   let ModuloColecciones = $state(ModuloColeccionesCache);
   let ModuloAutores = $state(ModuloAutoresCache);
+  let ModuloPaginaAutor = $state(ModuloPaginaAutorCache);
 
   function cargarModuloSeries() {
     return import('./biblioteca/PestanaSeries.svelte').then((mod) => {
@@ -354,6 +400,13 @@
     return import('./biblioteca/PestanaColecciones.svelte').then((mod) => {
       ModuloColeccionesCache = mod.default;
       ModuloColecciones = mod.default;
+      return mod;
+    });
+  }
+  function cargarModuloPaginaAutor() {
+    return import('./biblioteca/PaginaAutor.svelte').then((mod) => {
+      ModuloPaginaAutorCache = mod.default;
+      ModuloPaginaAutor = mod.default;
       return mod;
     });
   }
@@ -526,11 +579,8 @@
     return FORMATOS[tipo] ?? (tipo.split('/').pop() ?? tipo).toUpperCase();
   }
 
-  const formatoDeTamano = $derived(
-    new Intl.NumberFormat(idioma(), { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 })
-  );
   function tamanoLegible(bytes: number | null): string {
-    return typeof bytes === 'number' ? formatoDeTamano.format(bytes / 1_000_000) : '';
+    return typeof bytes === 'number' ? tamanoDe(bytes, idioma()) : '';
   }
 
   function ordenarPor(criterio: BrowseSort, ascendente: boolean) {
@@ -716,6 +766,42 @@
     }
   }
 
+  /*
+   * Lo que hace un libro al tocarlo, igual en la rejilla y en el librero.
+   */
+  function alEnfocar(item: BrowseItem) {
+    if (!modoSeleccion) elegir(item);
+  }
+
+  function alPulsar(item: BrowseItem) {
+    if (modoSeleccion) alternarSeleccion(item.editionId);
+    else elegir(item);
+  }
+
+  function alAbrirDosVeces(item: BrowseItem) {
+    if (!modoSeleccion) alAbrir?.(item);
+  }
+
+  function alPedirMenu(evento: MouseEvent, item: BrowseItem) {
+    if (modoSeleccion || !alAsignarColecciones) return;
+    evento.preventDefault();
+    obrasParaColeccion = [item.editionId];
+  }
+
+  function alTeclear(evento: KeyboardEvent, item: BrowseItem) {
+    // Con el teclado, Enter abre: no hay doble pulsación que hacer, y llegar
+    // hasta aquí con el tabulador ya es haber elegido. Es lo mismo que hace
+    // cualquier lista del sistema.
+    if (evento.key !== 'Enter') return;
+    evento.preventDefault();
+    if (modoSeleccion) alternarSeleccion(item.editionId);
+    else alAbrir?.(item);
+  }
+
+  /** Lo que mide de alto el lienzo, para que el librero lo llene. */
+  let altoDelLienzo = $state(0);
+  const aspecto = $derived(leerAspecto(librero));
+
   /** Va a una página y sube arriba del todo: la nueva empieza por su primero. */
   function irA(numero: number) {
     const destino = acotarPagina(numero, total, porPagina);
@@ -846,6 +932,9 @@
             if (idTab === 'series' && !ModuloSeries) await cargarModuloSeries();
             if (idTab === 'colecciones' && !ModuloColecciones) await cargarModuloColecciones();
             if (idTab === 'autores' && !ModuloAutores) await cargarModuloAutores();
+            // Pulsar Autores estando ya en un autor vuelve a la rejilla, como en
+            // NB Sound; desde otra pestaña se vuelve a donde se estaba.
+            if (idTab === 'autores' && pestana === 'autores') autorAbierto = null;
             pestana = idTab;
             if (idTab !== 'libros') {
               modoSeleccion = false;
@@ -916,6 +1005,38 @@
         {/await}
       {/if}
     </div>
+  {:else if pestana === 'autores' && autorAbierto && cargarAutor}
+    <div class="nb-lienzo nb-lienzo-sub">
+      {#snippet paginaAutor(
+        Pagina: typeof PaginaAutorType,
+        nombre: string,
+        cargarA: NonNullable<typeof cargarAutor>
+      )}
+        <Pagina
+          {nombre}
+          {recarga}
+          cargarAutor={cargarA}
+          cargarLibros={cargar}
+          {cargarPortadasSeries}
+          buscarFotos={buscarFotosAutores}
+          alVolver={() => (autorAbierto = null)}
+          alElegirSerie={(s: Shelf) =>
+            elegirSubEstanteria({ kind: 'series', value: s.key }, s.label)}
+          alElegirColeccion={(c: CollectionSummary) =>
+            elegirSubEstanteria({ kind: 'collection', value: c.id }, c.name)}
+          alVerTodos={() => elegirSubEstanteria({ kind: 'author', value: nombre }, nombre)}
+          {alAbrir}
+          {t}
+        />
+      {/snippet}
+      {#if ModuloPaginaAutor}
+        {@render paginaAutor(ModuloPaginaAutor, autorAbierto, cargarAutor)}
+      {:else}
+        {#await cargarModuloPaginaAutor() then { default: Pagina }}
+          {@render paginaAutor(Pagina, autorAbierto, cargarAutor)}
+        {/await}
+      {/if}
+    </div>
   {:else if pestana === 'autores'}
     <div class="nb-lienzo nb-lienzo-sub">
       {#if cargarEstanterias && buscarFotosAutores}
@@ -926,7 +1047,7 @@
             buscarFotos={buscarFotosAutores}
             {alAbrirAjustes}
             alActivarFotos={alActivarFotosAutores}
-            alElegir={(a: Shelf) => elegirSubEstanteria({ kind: 'author', value: a.key }, a.label)}
+            alElegir={(a: Shelf) => (autorAbierto = a.key)}
             {t}
           />
         {:else}
@@ -937,7 +1058,7 @@
               buscarFotos={buscarFotosAutores}
               {alAbrirAjustes}
               alActivarFotos={alActivarFotosAutores}
-              alElegir={(a) => elegirSubEstanteria({ kind: 'author', value: a.key }, a.label)}
+              alElegir={(a) => (autorAbierto = a.key)}
               {t}
             />
           {/await}
@@ -1029,6 +1150,25 @@
           alineacion="derecha"
         />
 
+        {#if modo === 'librero'}
+          <Select
+            etiqueta={texto('madera')}
+            valor={aspecto.madera}
+            opciones={MADERAS.map((m) => [m, texto(NOMBRE_DE_MADERA[m])] as const)}
+            alCambiar={(madera) =>
+              alCambiarLibrero?.(escribirAspecto({ ...aspecto, madera: madera as Madera }))}
+            alineacion="derecha"
+          />
+          <Select
+            etiqueta={texto('decoracion')}
+            valor={aspecto.decoracion}
+            opciones={DECORACIONES.map((d) => [d, texto(NOMBRE_DE_DECORACION[d])] as const)}
+            alCambiar={(d) =>
+              alCambiarLibrero?.(escribirAspecto({ ...aspecto, decoracion: d as Decoracion }))}
+            alineacion="derecha"
+          />
+        {/if}
+
         <!--
         Cuadrícula, mosaico y lista son una **elección**, no algo que se despliegue:
         van con `activo`, que es `aria-pressed`. Con `aria-expanded` el lector de
@@ -1098,7 +1238,7 @@
       {/await}
     {/if}
 
-    <div class="nb-lienzo" bind:this={contenedor}>
+    <div class="nb-lienzo" bind:this={contenedor} bind:clientHeight={altoDelLienzo}>
       {#if fallo}
         <p class="nb-estado" role="alert">
           {texto('error')}
@@ -1116,142 +1256,143 @@
           mensaje={consulta.filter.kind === 'all' ? texto('vacio') : texto('sinResultados')}
         />
       {:else}
-        {#if modo === 'lista'}
-          <!-- Cabecera de columnas. Las que tienen orden lo cambian al pulsarlas,
+        {#if modo === 'librero'}
+          {#await import('./librero/Librero.svelte') then { default: Librero }}
+            <Librero
+              {items}
+              {aspecto}
+              alto={altoDelLienzo}
+              ocupado={actualizando}
+              esElegido={(item) => !modoSeleccion && item.editionId === seleccionada}
+              esMarcado={(item) => modoSeleccion && seleccionadosSet.has(item.editionId)}
+              autores={(item) => autoresBreves(item.authors, textos().ficha.autoresMas)}
+              textoLeido={texto('leido')}
+              textoNoDisponible={texto('noDisponible')}
+              {alEnfocar}
+              {alPulsar}
+              alAbrir={alAbrirDosVeces}
+              {alPedirMenu}
+              {alTeclear}
+            />
+          {/await}
+        {:else}
+          {#if modo === 'lista'}
+            <!-- Cabecera de columnas. Las que tienen orden lo cambian al pulsarlas,
          y la segunda pulsación invierte el sentido, como en cualquier tabla. -->
-          <div class="nb-cabecera-lista">
-            <span></span>
-            {#each COLUMNAS as [criterio, clave] (clave)}
-              {#if criterio}
-                <button
-                  class="nb-columna"
-                  type="button"
-                  aria-pressed={consulta.sort === criterio}
-                  data-sentido={consulta.sort === criterio
-                    ? consulta.ascending
-                      ? 'ascendente'
-                      : 'descendente'
-                    : undefined}
-                  onclick={() =>
-                    ordenarPor(
-                      criterio,
-                      consulta.sort === criterio ? !consulta.ascending : criterio !== 'progress'
-                    )}
-                >
-                  {texto(clave)}
-                  {#if consulta.sort === criterio}
-                    <Icon nombre={consulta.ascending ? 'arriba' : 'abajo'} tamano={12} />
-                  {/if}
-                </button>
-              {:else}
-                <span class="nb-columna">{texto(clave)}</span>
-              {/if}
-            {/each}
-          </div>
-        {/if}
-        <ul class="nb-rejilla" data-modo={modo} aria-busy={actualizando || undefined}>
-          {#each items as item (item.editionId)}
-            <li class="nb-fila">
-              <button
-                class="nb-tarjeta"
-                type="button"
-                aria-current={!modoSeleccion && item.editionId === seleccionada
-                  ? 'true'
-                  : undefined}
-                data-seleccionada={modoSeleccion && seleccionadosSet.has(item.editionId)
-                  ? 'true'
-                  : undefined}
-                onfocus={() => {
-                  if (!modoSeleccion) elegir(item);
-                }}
-                onclick={() => {
-                  if (modoSeleccion) alternarSeleccion(item.editionId);
-                  else elegir(item);
-                }}
-                ondblclick={() => {
-                  if (!modoSeleccion) alAbrir?.(item);
-                }}
-                oncontextmenu={(evento) => {
-                  if (modoSeleccion || !alAsignarColecciones) return;
-                  evento.preventDefault();
-                  obrasParaColeccion = [item.editionId];
-                }}
-                onkeydown={(evento) => {
-                  // Con el teclado, Enter abre: no hay doble pulsación que
-                  // hacer, y llegar hasta aquí con el tabulador ya es haber
-                  // elegido. Es lo mismo que hace cualquier lista del sistema.
-                  if (evento.key === 'Enter') {
-                    evento.preventDefault();
-                    if (modoSeleccion) alternarSeleccion(item.editionId);
-                    else alAbrir?.(item);
-                  }
-                }}
-              >
-                <Cover
-                  titulo={item.title}
-                  autor={modo === 'lista'
-                    ? null
-                    : autoresBreves(item.authors, textos().ficha.autoresMas)}
-                  imagen={item.coverPath
-                    ? urlPortada(
-                        'libro',
-                        item.editionId,
-                        modo === 'lista' ? 96 : 400,
-                        versionDePortada(item.editionId)
-                      )
-                    : null}
-                  ancho={24}
-                  fluida={modo !== 'lista'}
-                  progreso={modo === 'lista' ? null : item.progression}
-                />
-                <span class="nb-tarjeta-texto">
-                  <span class="nb-titulo" title={item.title}>{item.title}</span>
-                  <span class="nb-autor"
-                    >{autoresBreves(item.authors, textos().ficha.autoresMas)}</span
+            <div class="nb-cabecera-lista">
+              <span></span>
+              {#each COLUMNAS as [criterio, clave] (clave)}
+                {#if criterio}
+                  <button
+                    class="nb-columna"
+                    type="button"
+                    aria-pressed={consulta.sort === criterio}
+                    data-sentido={consulta.sort === criterio
+                      ? consulta.ascending
+                        ? 'ascendente'
+                        : 'descendente'
+                      : undefined}
+                    onclick={() =>
+                      ordenarPor(
+                        criterio,
+                        consulta.sort === criterio ? !consulta.ascending : criterio !== 'progress'
+                      )}
                   >
-                  <span class="nb-marca">
-                    {#if item.availability !== 'available'}
-                      <Icon nombre="noDisponible" tamano={13} /> {texto('noDisponible')}
-                    {:else if item.copies > 1}
-                      <Icon nombre="duplicado" tamano={13} /> {item.copies} {texto('copias')}
-                    {:else if consulta.filter.kind === 'duplicates'}
-                      <!-- Dos tarjetas con el mismo título y autor se distinguen por
+                    {texto(clave)}
+                    {#if consulta.sort === criterio}
+                      <Icon nombre={consulta.ascending ? 'arriba' : 'abajo'} tamano={12} />
+                    {/if}
+                  </button>
+                {:else}
+                  <span class="nb-columna">{texto(clave)}</span>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+          <ul class="nb-rejilla" data-modo={modo} aria-busy={actualizando || undefined}>
+            {#each items as item (item.editionId)}
+              <li class="nb-fila">
+                <button
+                  class="nb-tarjeta"
+                  type="button"
+                  aria-current={!modoSeleccion && item.editionId === seleccionada
+                    ? 'true'
+                    : undefined}
+                  data-seleccionada={modoSeleccion && seleccionadosSet.has(item.editionId)
+                    ? 'true'
+                    : undefined}
+                  onfocus={() => alEnfocar(item)}
+                  onclick={() => alPulsar(item)}
+                  ondblclick={() => alAbrirDosVeces(item)}
+                  oncontextmenu={(evento) => alPedirMenu(evento, item)}
+                  onkeydown={(evento) => alTeclear(evento, item)}
+                >
+                  <Cover
+                    titulo={item.title}
+                    autor={modo === 'lista'
+                      ? null
+                      : autoresBreves(item.authors, textos().ficha.autoresMas)}
+                    imagen={item.coverPath
+                      ? urlPortada(
+                          'libro',
+                          item.editionId,
+                          modo === 'lista' ? 96 : 400,
+                          versionDePortada(item.editionId)
+                        )
+                      : null}
+                    ancho={24}
+                    fluida={modo !== 'lista'}
+                    progreso={modo === 'lista' ? null : item.progression}
+                  />
+                  <span class="nb-tarjeta-texto">
+                    <span class="nb-titulo" title={item.title}>{item.title}</span>
+                    <span class="nb-autor"
+                      >{autoresBreves(item.authors, textos().ficha.autoresMas)}</span
+                    >
+                    <span class="nb-marca">
+                      {#if item.availability !== 'available'}
+                        <Icon nombre="noDisponible" tamano={13} /> {texto('noDisponible')}
+                      {:else if item.copies > 1}
+                        <Icon nombre="duplicado" tamano={13} /> {item.copies} {texto('copias')}
+                      {:else if consulta.filter.kind === 'duplicates'}
+                        <!-- Dos tarjetas con el mismo título y autor se distinguen por
                      cuándo entró cada una; el resto -formato, tamaño, ruta- está
                      en su ficha. -->
-                      {texto('porFecha')}
-                      {fechaCorta(item.addedAt)}
-                    {/if}
+                        {texto('porFecha')}
+                        {fechaCorta(item.addedAt)}
+                      {/if}
+                    </span>
                   </span>
-                </span>
-                {#if modo === 'lista'}
-                  <span class="nb-dato">{formatoLegible(item.mediaType)}</span>
-                  <span class="nb-dato nb-cifra">{tamanoLegible(item.byteSize)}</span>
-                  <span class="nb-progreso-columna">
-                    {#if item.progression !== null}
-                      <span class="nb-progreso">
-                        <span
-                          class="nb-progreso-barra"
-                          style:width="{porcentajeLeido(item.progression)}%"
-                        ></span>
-                      </span>
-                      <span class="nb-cifra">{porcentajeLeido(item.progression)} %</span>
-                    {/if}
+                  {#if modo === 'lista'}
+                    <span class="nb-dato">{formatoLegible(item.mediaType)}</span>
+                    <span class="nb-dato nb-cifra">{tamanoLegible(item.byteSize)}</span>
+                    <span class="nb-progreso-columna">
+                      {#if item.progression !== null}
+                        <span class="nb-progreso">
+                          <span
+                            class="nb-progreso-barra"
+                            style:width="{porcentajeLeido(item.progression)}%"
+                          ></span>
+                        </span>
+                        <span class="nb-cifra">{porcentajeLeido(item.progression)} %</span>
+                      {/if}
+                    </span>
+                  {/if}
+                </button>
+                {#if alAsignarColecciones && !modoSeleccion}
+                  <span class="nb-accion-coleccion">
+                    <IconButton
+                      etiqueta={texto('coleccionesAccion')}
+                      onclick={() => (obrasParaColeccion = [item.editionId])}
+                    >
+                      <Icon nombre="estanteria" tamano={16} />
+                    </IconButton>
                   </span>
                 {/if}
-              </button>
-              {#if alAsignarColecciones && !modoSeleccion}
-                <span class="nb-accion-coleccion">
-                  <IconButton
-                    etiqueta={texto('coleccionesAccion')}
-                    onclick={() => (obrasParaColeccion = [item.editionId])}
-                  >
-                    <Icon nombre="estanteria" tamano={16} />
-                  </IconButton>
-                </span>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
     </div>
 
@@ -1715,7 +1856,8 @@
     grid-template-columns: repeat(auto-fill, minmax(var(--card-width, 168px), 1fr));
     gap: var(--nb-space-3);
     margin: 0;
-    padding: var(--nb-space-3);
+    /* La portada cae en la línea del título y de los filtros: la tarjeta trae su propio aire. */
+    padding: var(--nb-space-3) var(--nb-space-2);
     list-style: none;
   }
 
@@ -1820,6 +1962,7 @@
    * la portada, que es la que sí tiene borde.
    */
   :global(.nb-rejilla[data-modo='mosaico']) {
+    padding-inline: var(--nb-space-4);
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: var(--nb-space-4) var(--nb-space-3);
   }
@@ -2055,7 +2198,7 @@
     justify-content: space-between;
     gap: var(--nb-space-3);
     flex-wrap: wrap;
-    padding: var(--nb-space-3) var(--nb-space-5) 0;
+    padding: var(--nb-space-3) var(--nb-space-4) 0;
   }
 
   .nb-cabecera-izq {

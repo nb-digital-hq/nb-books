@@ -34,8 +34,11 @@ use ts_rs::TS;
 use super::neuronal::Sintetizador;
 use crate::ai::generacion::Documentos;
 use crate::db::Database;
+// El sitio mínimo para audio es el de todo lo derivado: unas ciento noventa horas.
+use crate::diagnostics::PISO_DERIVADO as PISO_DE_AUDIO;
 use crate::error::{NbError, NbResult};
 use crate::events::{DomainEvent, EventBus};
+use crate::reader::provider::FragmentoNarrable;
 use crate::reader::Locator;
 
 /// Caracteres de texto por segundo de audio, **medido**.
@@ -85,14 +88,6 @@ fn recortar_muestra(texto: &str, maximo: usize) -> &str {
         _ => cabe,
     }
 }
-
-/// El sitio mínimo para audio, sea cual sea el tamaño de la biblioteca: 2 GiB,
-/// unas ciento noventa horas a once megabytes por hora.
-///
-/// El tope general es un porcentaje de lo que ocupan los libros, y el audio
-/// pesa cientos de veces más que el texto del que sale: con una biblioteca de
-/// EPUB, ese porcentaje no deja preparar ni un capítulo.
-const PISO_DE_AUDIO: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Lo que se deja siempre libre en el disco, prepare lo que se prepare.
 const MARGEN_DE_DISCO: u64 = 1024 * 1024 * 1024;
@@ -145,10 +140,29 @@ impl Alcance {
     }
 
     /// La clave con la que se guarda. El libro entero es la cadena vacía.
+    ///
+    /// Con sus páginas cuando las tiene: en un PDF todos los capítulos comparten
+    /// recurso, y sin ellas preparar uno sustituía al anterior.
     #[must_use]
     pub fn clave(&self) -> String {
         match self {
-            Self::Chapter { hrefs, .. } => hrefs.join("|"),
+            Self::Chapter {
+                hrefs,
+                from_position,
+                to_position,
+                ..
+            } => {
+                let recursos = hrefs.join("|");
+                if from_position.is_none() && to_position.is_none() {
+                    return recursos;
+                }
+                let pagina = |p: &Option<u32>| p.map(|p| p.to_string()).unwrap_or_default();
+                format!(
+                    "{recursos}@{}-{}",
+                    pagina(from_position),
+                    pagina(to_position)
+                )
+            }
             Self::Book { .. } => String::new(),
         }
     }
@@ -204,6 +218,9 @@ pub struct Preparado {
     pub edition_id: String,
     pub title: String,
     pub voice: String,
+    /// Cómo se llama esa voz: el identificador no se le enseña a nadie. Nulo si ya no
+    /// está en ningún catálogo.
+    pub voice_name: Option<String>,
     pub model_rev: String,
     pub matches_current: bool,
     /// Ruta del archivo, para que la ventana lo reproduzca.
@@ -252,7 +269,30 @@ struct Hecho<'a> {
     bytes: u64,
     duracion_ms: u64,
     marcas: &'a [(u64, u64, Locator)],
+    lineas: &'a [LineaHecha],
     parcial: bool,
+}
+
+/// Una frase ya dicha, con su tiempo dentro del audio.
+struct LineaHecha {
+    marca: usize,
+    desde_ms: u64,
+    hasta_ms: u64,
+    frase: super::frases::Frase,
+}
+
+/// El audio mientras se hace, con su nombre provisional. Si no llega a guardarse
+/// —se canceló, falló la voz—, se borra al soltarlo.
+struct Provisional(PathBuf);
+
+/// Cómo acaba el nombre de lo que todavía se está haciendo.
+const PROVISIONAL: &str = ".haciendose.opus";
+
+impl Drop for Provisional {
+    fn drop(&mut self) {
+        // Tras guardarlo ya no está con este nombre, y no hay nada que borrar.
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 struct Estado {
@@ -334,11 +374,13 @@ impl Preparador {
         let fragmentos = self.fragmentos(alcance)?;
         let caracteres: u64 = fragmentos
             .iter()
-            .map(|(_, texto)| texto.chars().count() as u64)
+            .map(|f| f.texto.chars().count() as u64)
             .sum();
         #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
         let segundos = (caracteres as f64 / CARACTERES_POR_SEGUNDO) as u64;
-        let factor = self.voz.factor_medido();
+        let voz = self.voz_para(alcance, voz);
+        let voz = Some(voz.as_str());
+        let factor = self.voz.factor_medido(voz);
 
         let bytes = segundos * super::audio::bytes_por_segundo();
         let libre = self.sitio_libre();
@@ -352,7 +394,7 @@ impl Preparador {
             work_seconds: factor.map(|f| (segundos as f64 * f64::from(f)) as u64),
             already: self
                 .preparado(alcance, voz)?
-                .is_some_and(|p| p.matches_current),
+                .is_some_and(|p| p.matches_current && p.status == "ready"),
             fits: libre.is_none_or(|queda| bytes <= queda),
             free_bytes: libre,
         })
@@ -406,17 +448,30 @@ impl Preparador {
         let texto: String = fragmentos
             .iter()
             .take(FRAGMENTOS_DE_MUESTRA)
-            .map(|(_, texto)| texto.as_str())
+            .map(|f| f.texto.as_str())
             .collect::<Vec<_>>()
             .join("\n");
         let texto = recortar_muestra(&texto, CARACTERES_DE_MUESTRA);
         if texto.trim().is_empty() {
             return Err(NbError::DocumentNotFound);
         }
-        let archivo =
-            self.voz
-                .sintetizar_a_archivo(&self.carpeta.join("muestras"), texto, voz, 1.0)?;
+        let voz = self.voz_para(alcance, voz);
+        let archivo = self.voz.sintetizar_a_archivo(
+            &self.carpeta.join("muestras"),
+            texto,
+            Some(&voz),
+            1.0,
+        )?;
         Ok(archivo.to_string_lossy().into_owned())
+    }
+
+    /// El índice de un libro, para elegir qué capítulos preparar sin abrirlo.
+    ///
+    /// # Errors
+    ///
+    /// Los de abrir el documento.
+    pub fn capitulos(&self, edicion: &str) -> NbResult<crate::reader::provider::Navigation> {
+        self.documentos.abrir(edicion)?.navigation()
     }
 
     /// Encola un alcance y arranca si no había nada en marcha.
@@ -430,7 +485,7 @@ impl Preparador {
     ///   es el criterio, y descubrirlo a los treinta minutos de espera
     ///   sería exactamente lo que el criterio existe para evitar.
     pub fn empezar(self: &Arc<Self>, alcance: Alcance, voz: Option<String>) -> NbResult<()> {
-        if !self.voz.instalada() {
+        if !self.voz.instalada(voz.as_deref()) {
             return Err(NbError::ComponentUnavailable);
         }
         let estimacion = self.estimar(&alcance, voz.as_deref())?;
@@ -512,7 +567,7 @@ impl Preparador {
         collection_id: &str,
         voz: Option<String>,
     ) -> NbResult<u32> {
-        if !self.voz.instalada() {
+        if !self.voz.instalada(voz.as_deref()) {
             return Err(NbError::ComponentUnavailable);
         }
         let conn = self.db.connection()?;
@@ -542,7 +597,7 @@ impl Preparador {
         series_title: &str,
         voz: Option<String>,
     ) -> NbResult<u32> {
-        if !self.voz.instalada() {
+        if !self.voz.instalada(voz.as_deref()) {
             return Err(NbError::ComponentUnavailable);
         }
         let conn = self.db.connection()?;
@@ -589,7 +644,9 @@ impl Preparador {
         Ok(encoladas)
     }
 
-    /// Corta lo que se esté preparando. **Lo hecho se queda y se puede escuchar.**
+    /// Corta lo que se esté preparando y vacía la cola. **No deja nada**: quien
+    /// cancela no quiere ese audiolibro, y guardar la mitad lo daba por creado. Lo que
+    /// hubiera de antes de ese mismo libro sigue como estaba.
     pub fn cancelar(&self) {
         self.cancelado.store(true, Ordering::SeqCst);
         let mut estado = self.estado.lock().unwrap_or_else(|p| p.into_inner());
@@ -636,11 +693,9 @@ impl Preparador {
     ///
     /// [`NbError::StorageFailure`] si la base no responde.
     pub fn preparado(&self, alcance: &Alcance, voz: Option<&str>) -> NbResult<Option<Preparado>> {
+        let elegida = self.voz_para(alcance, voz);
         let conn = self.db.connection()?;
-        let elegida = voz
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.voz_por_defecto());
-        let revision_actual = self.voz.revision();
+        let revision_actual = self.voz.revision(Some(&elegida));
 
         let mut consulta = conn
             .prepare(
@@ -733,6 +788,7 @@ impl Preparador {
         Ok(Some(Preparado {
             edition_id: alcance.edicion().to_owned(),
             title: titulo,
+            voice_name: super::nombre_de(&voz_fila).map(str::to_owned),
             voice: voz_fila,
             model_rev: rev_fila,
             matches_current,
@@ -780,6 +836,89 @@ impl Preparador {
             let _ = std::fs::remove_file(self.carpeta.join(archivo));
         }
         Ok(())
+    }
+
+    /// Borra del disco el audio de unos libros que se han quitado.
+    ///
+    /// Sus filas ya se fueron con el libro, así que aquí se mira el nombre del
+    /// archivo, que empieza por la edición. Lo que no se pueda borrar ahora -en
+    /// Windows, si está sonando- se lo lleva [`Self::barrer_sin_libro`].
+    pub fn quitar_de(&self, ediciones: &[String]) {
+        let quitados = self.borrar_audio_si(|edicion| ediciones.iter().any(|e| e == edicion));
+        if quitados > 0 {
+            tracing::info!(quitados, "audio de libros quitados, borrado");
+        }
+    }
+
+    /// Borra el audio de libros que ya no están. Se hace al arrancar.
+    ///
+    /// Con la biblioteca vacía no toca nada: puede ser una base recién rehecha tras
+    /// un daño, y quien recupere la suya querrá encontrar lo que costó horas.
+    ///
+    /// # Errors
+    ///
+    /// [`NbError::StorageFailure`] si la base no responde.
+    pub fn barrer_sin_libro(&self) -> NbResult<u32> {
+        // Lo que se estaba haciendo cuando la aplicación se cerró de golpe.
+        if self.en_curso().is_none() {
+            for archivo in std::fs::read_dir(&self.carpeta)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+            {
+                if archivo
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|n| n.ends_with(PROVISIONAL))
+                {
+                    let _ = std::fs::remove_file(archivo.path());
+                }
+            }
+        }
+        let conocidas: std::collections::HashSet<String> = {
+            let conn = self.db.connection()?;
+            let mut consulta = conn
+                .prepare("SELECT id FROM editions")
+                .map_err(|_| NbError::StorageFailure)?;
+            let filas = consulta
+                .query_map([], |f| f.get(0))
+                .and_then(Iterator::collect::<rusqlite::Result<_>>)
+                .map_err(|_| NbError::StorageFailure)?;
+            filas
+        };
+        if conocidas.is_empty() {
+            return Ok(0);
+        }
+        let quitados = self.borrar_audio_si(|edicion| !conocidas.contains(edicion));
+        if quitados > 0 {
+            tracing::info!(quitados, "audio sin libro, borrado");
+        }
+        Ok(quitados)
+    }
+
+    /// Borra los audios de las ediciones que se digan, y cuenta cuántos.
+    fn borrar_audio_si(&self, sobra: impl Fn(&str) -> bool) -> u32 {
+        let Ok(carpeta) = std::fs::read_dir(&self.carpeta) else {
+            return 0;
+        };
+        let mut quitados = 0;
+        for archivo in carpeta.filter_map(Result::ok) {
+            let nombre = archivo.file_name();
+            let Some((edicion, resto)) = nombre.to_str().and_then(|n| n.split_once("-sha256-"))
+            else {
+                continue;
+            };
+            if !resto.ends_with(".opus") || !sobra(edicion) {
+                continue;
+            }
+            match std::fs::remove_file(archivo.path()) {
+                Ok(()) => quitados += 1,
+                Err(error) => {
+                    tracing::warn!(clase = %error.kind(), "no se pudo borrar un audio sin libro");
+                }
+            }
+        }
+        quitados
     }
 
     /// Retira lo preparado con una voz que ya no existe en el catálogo.
@@ -849,19 +988,86 @@ impl Preparador {
         Ok(cuenta.and_then(|c| c.parse().ok()).filter(|&n: &u32| n > 0))
     }
 
-    fn voz_por_defecto(&self) -> String {
-        self.voz.voz_por_defecto()
+    /// El audiolibro de una preparación: qué suena, sus capítulos y por dónde se
+    /// iba. Nulo si ya no está o si su archivo falta.
+    ///
+    /// Los capítulos se guardan al preparar. Lo preparado antes de la V49 los recibe
+    /// aquí, la primera vez que se abre.
+    ///
+    /// # Errors
+    ///
+    /// [`NbError::StorageFailure`] si la base no responde.
+    pub fn audiolibro(&self, seccion: &str) -> NbResult<Option<super::escucha::Audiolibro>> {
+        let conn = self.db.connection()?;
+        let Some(mut libro) = super::escucha::abrir(&conn, &self.carpeta, seccion)? else {
+            return Ok(None);
+        };
+        if libro.chapters.is_empty() {
+            drop(conn);
+            self.situar_capitulos(&mut libro);
+        }
+        Ok(Some(libro))
+    }
+
+    /// Sitúa los capítulos del índice en el audio y los guarda, si el documento se
+    /// deja abrir. Que no se deje no es un fallo: suena igual, sin ellos.
+    fn situar_capitulos(&self, libro: &mut super::escucha::Audiolibro) {
+        let situados = self
+            .documentos
+            .abrir(&libro.edition_id)
+            .and_then(|documento| documento.navigation())
+            .map(|indice| super::escucha::capitulos(&indice, &libro.marks, libro.duration_ms));
+        let Ok(capitulos) = situados else {
+            return;
+        };
+        if let Err(fallo) =
+            super::escucha::guardar_capitulos(&self.db, &libro.section_id, &capitulos)
+        {
+            tracing::warn!(error = %fallo, "no se guardaron los capítulos de un audiolibro");
+        }
+        libro.chapters = capitulos;
+    }
+
+    /// Los audiolibros de esta instalación cuyo archivo sigue en disco.
+    ///
+    /// # Errors
+    ///
+    /// [`NbError::StorageFailure`] si la base no responde.
+    pub fn estanteria(
+        &self,
+        limite: u32,
+        desde: u32,
+    ) -> NbResult<Vec<super::escucha::EnEstanteria>> {
+        let conn = self.db.connection()?;
+        super::escucha::estanteria(&conn, &self.carpeta, limite, desde)
+    }
+
+    /// La voz con la que se lee un alcance: la pedida o, si no se pide ninguna, la que
+    /// corresponde al idioma de su libro. Se resuelve por libro y no al encolar, porque
+    /// una colección puede tenerlos en varios idiomas.
+    fn voz_para(&self, alcance: &Alcance, voz: Option<&str>) -> String {
+        let idioma = self.db.connection().ok().and_then(|conn| {
+            conn.query_row(
+                "SELECT coalesce(e.language, w.original_language)
+                 FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ?1",
+                [alcance.edicion()],
+                |fila| fila.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+        });
+        self.voz.elegir(voz, idioma.as_deref())
     }
 
     /// Los fragmentos del alcance, con su locator y en el orden del documento.
-    fn fragmentos(&self, alcance: &Alcance) -> NbResult<Vec<(Locator, String)>> {
+    fn fragmentos(&self, alcance: &Alcance) -> NbResult<Vec<FragmentoNarrable>> {
         let documento = self.documentos.abrir(alcance.edicion())?;
-        let todos = documento.text_chunks(crate::search::FRAGMENTO)?;
+        let todos = documento.narration_chunks(crate::search::FRAGMENTO)?;
 
-        let dentro: Vec<(Locator, String)> = match alcance {
+        let dentro: Vec<FragmentoNarrable> = match alcance {
             Alcance::Book { .. } => todos
                 .into_iter()
-                .filter(|(_, texto)| !texto.trim().is_empty())
+                .filter(|f| !f.texto.trim().is_empty())
                 .collect(),
             Alcance::Chapter {
                 hrefs,
@@ -877,15 +1083,17 @@ impl Preparador {
                     .collect();
                 todos
                     .into_iter()
-                    .filter(|(locator, texto)| {
-                        let dentro = match locator.locations.position {
+                    .filter(|f| {
+                        let dentro = match f.locator.locations.position {
                             Some(p) => {
                                 from_position.is_none_or(|desde| p >= desde)
                                     && to_position.is_none_or(|hasta| p < hasta)
                             }
                             None => true,
                         };
-                        dentro && hrefs.contains(locator.href.as_str()) && !texto.trim().is_empty()
+                        dentro
+                            && hrefs.contains(f.locator.href.as_str())
+                            && !f.texto.trim().is_empty()
                     })
                     .collect()
             }
@@ -961,21 +1169,27 @@ impl Preparador {
     fn preparar(&self, alcance: &Alcance, voz: Option<&str>) -> NbResult<()> {
         let fragmentos = self.fragmentos(alcance)?;
         let total = u32::try_from(fragmentos.len()).unwrap_or(u32::MAX);
-        let elegida = voz
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.voz_por_defecto());
+        let elegida = self.voz_para(alcance, voz);
 
         let nombre = format!(
             "{}-{}.opus",
             alcance.edicion(),
             crate::library::hash_reader(
-                format!("{}|{elegida}|{}", alcance.clave(), self.voz.revision()).as_bytes()
+                format!(
+                    "{}|{elegida}|{}",
+                    alcance.clave(),
+                    self.voz.revision(Some(&elegida))
+                )
+                .as_bytes()
             )?
             .0
             .as_str()
             .replace(':', "-")
         );
         let destino = self.carpeta.join(&nombre);
+        // Se graba aparte y ocupa su sitio al terminar: cancelar no puede llevarse por
+        // delante lo que ya estaba preparado.
+        let haciendose = Provisional(self.carpeta.join(nombre.replace(".opus", PROVISIONAL)));
 
         {
             let mut estado = self.estado.lock().unwrap_or_else(|p| p.into_inner());
@@ -989,8 +1203,9 @@ impl Preparador {
             });
         }
 
-        let mut grabadora = super::audio::Grabadora::nueva(&destino, super::kokoro::MUESTREO)?;
+        let mut grabadora = super::audio::Grabadora::nueva(&haciendose.0, super::kokoro::MUESTREO)?;
         let mut marcas: Vec<(u64, u64, Locator)> = Vec::with_capacity(fragmentos.len());
+        let mut lineas: Vec<LineaHecha> = Vec::new();
         let reloj = Instant::now();
         let mut desde_ms = 0_u64;
         let mut cancelado = false;
@@ -1003,7 +1218,7 @@ impl Preparador {
         // que sí vuelve a medir.
         let libre = self.sitio_libre();
 
-        for (indice, (locator, texto)) in fragmentos.iter().enumerate() {
+        for (indice, fragmento) in fragmentos.iter().enumerate() {
             if self.cancelado.load(Ordering::SeqCst) {
                 cancelado = true;
                 break;
@@ -1013,7 +1228,7 @@ impl Preparador {
             // de kilobytes, no de megabytes.
             if indice % 20 == 0 && indice > 0 {
                 if let Some(queda) = libre {
-                    let escrito = std::fs::metadata(&destino).map(|m| m.len()).unwrap_or(0);
+                    let escrito = std::fs::metadata(&haciendose.0).map_or(0, |m| m.len());
                     if escrito >= queda {
                         sin_sitio = true;
                         break;
@@ -1021,30 +1236,54 @@ impl Preparador {
                 }
             }
 
-            let sonido = self.voz.sintetizar(texto, Some(&elegida), 1.0)?;
-            let hasta_ms = grabadora.anadir(&sonido.muestras)?;
-            marcas.push((desde_ms, hasta_ms, locator.clone()));
-            desde_ms = hasta_ms;
+            // Frase a frase, para medir cuándo se dice cada una. Y se mira si hay
+            // que parar entre frases: un fragmento son casi dos minutos de voz, y
+            // quien cancela no tiene por qué esperarlos.
+            let mut hasta_ms = desde_ms;
+            for frase in
+                super::frases::en_frases(&fragmento.texto, &fragmento.bloques, fragmento.abre)
+            {
+                if self.cancelado.load(Ordering::SeqCst) {
+                    cancelado = true;
+                    break;
+                }
+                let sonido = self.voz.sintetizar(&frase.texto, Some(&elegida), 1.0)?;
+                let empieza = hasta_ms;
+                hasta_ms = grabadora.anadir(&sonido.muestras)?;
+                lineas.push(LineaHecha {
+                    marca: marcas.len(),
+                    desde_ms: empieza,
+                    hasta_ms,
+                    frase,
+                });
+            }
+            if hasta_ms > desde_ms {
+                marcas.push((desde_ms, hasta_ms, fragmento.locator.clone()));
+                desde_ms = hasta_ms;
+            }
+            if cancelado {
+                break;
+            }
 
             let hechos = u32::try_from(indice + 1).unwrap_or(u32::MAX);
             self.avisar(alcance, hechos, total, reloj, desde_ms);
         }
 
         let duracion = grabadora.cerrar()?;
-        let bytes = std::fs::metadata(&destino).map(|m| m.len()).unwrap_or(0);
-
-        if marcas.is_empty() {
-            let _ = std::fs::remove_file(&destino);
-            return if sin_sitio {
-                Err(NbError::StorageBudgetReached)
-            } else if cancelado {
-                Err(NbError::Cancelled)
-            } else {
-                Err(NbError::DocumentNotFound)
-            };
+        if cancelado {
+            return Err(NbError::Cancelled);
         }
+        if marcas.is_empty() {
+            return Err(if sin_sitio {
+                NbError::StorageBudgetReached
+            } else {
+                NbError::DocumentNotFound
+            });
+        }
+        let bytes = std::fs::metadata(&haciendose.0).map_or(0, |m| m.len());
+        std::fs::rename(&haciendose.0, &destino).map_err(|_| NbError::StorageFailure)?;
 
-        self.guardar(
+        let guardada = self.guardar(
             alcance,
             &Hecho {
                 voz: &elegida,
@@ -1052,15 +1291,16 @@ impl Preparador {
                 bytes,
                 duracion_ms: duracion,
                 marcas: &marcas,
-                parcial: cancelado || sin_sitio,
+                lineas: &lineas,
+                parcial: sin_sitio,
             },
         )?;
+        // Abrirlo es lo que sitúa los capítulos, y así ya están al escucharlo sin el
+        // documento o desde el teléfono. No tenerlos no estropea lo preparado.
+        let _ = self.audiolibro(&guardada);
 
         if sin_sitio {
             return Err(NbError::StorageBudgetReached);
-        }
-        if cancelado {
-            return Err(NbError::Cancelled);
         }
         Ok(())
     }
@@ -1096,13 +1336,15 @@ impl Preparador {
         });
     }
 
-    fn guardar(&self, alcance: &Alcance, hecho: &Hecho<'_>) -> NbResult<()> {
+    /// Guarda lo preparado y devuelve su identificador.
+    fn guardar(&self, alcance: &Alcance, hecho: &Hecho<'_>) -> NbResult<String> {
         let Hecho {
             voz,
             archivo,
             bytes,
             duracion_ms,
             marcas,
+            lineas,
             parcial,
         } = *hecho;
         let mut conn = self.db.connection()?;
@@ -1115,7 +1357,12 @@ impl Preparador {
         tx.execute(
             "DELETE FROM audio_sections
              WHERE edition_id = ?1 AND scope_key = ?2 AND voice = ?3 AND model_rev = ?4",
-            rusqlite::params![alcance.edicion(), alcance.clave(), voz, self.voz.revision()],
+            rusqlite::params![
+                alcance.edicion(),
+                alcance.clave(),
+                voz,
+                self.voz.revision(Some(voz))
+            ],
         )
         .map_err(|_| NbError::StorageFailure)?;
 
@@ -1131,7 +1378,7 @@ impl Preparador {
                     alcance.clave(),
                     alcance.titulo(),
                     voz,
-                    self.voz.revision(),
+                    self.voz.revision(Some(voz)),
                     archivo,
                     i64::try_from(bytes).unwrap_or(i64::MAX),
                     i64::try_from(duracion_ms).unwrap_or(i64::MAX),
@@ -1161,15 +1408,57 @@ impl Preparador {
                     ])
                     .map_err(|_| NbError::StorageFailure)?;
             }
+            let mut insertar = tx
+                .prepare(
+                    "INSERT INTO audio_lines
+                       (section_id, ordinal, mark, start_ms, end_ms, text, paragraph)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )
+                .map_err(|_| NbError::StorageFailure)?;
+            // Una línea que no sonó -tres asteriscos- no tiene marca ni tiempo.
+            for (orden, linea) in lineas
+                .iter()
+                .filter(|l| l.hasta_ms > l.desde_ms && l.marca < marcas.len())
+                .enumerate()
+            {
+                insertar
+                    .execute(rusqlite::params![
+                        &id,
+                        i64::try_from(orden).unwrap_or(i64::MAX),
+                        i64::try_from(linea.marca).unwrap_or(i64::MAX),
+                        i64::try_from(linea.desde_ms).unwrap_or(i64::MAX),
+                        i64::try_from(linea.hasta_ms).unwrap_or(i64::MAX),
+                        linea.frase.texto,
+                        linea.frase.parrafo,
+                    ])
+                    .map_err(|_| NbError::StorageFailure)?;
+            }
         }
 
-        tx.commit().map_err(|_| NbError::StorageFailure)
+        tx.commit().map_err(|_| NbError::StorageFailure)?;
+        Ok(id)
     }
 }
 
 #[cfg(test)]
 mod tests_sitio {
-    use super::{recortar_muestra, sitio_para_audio, MARGEN_DE_DISCO, PISO_DE_AUDIO};
+    use super::{recortar_muestra, sitio_para_audio, Alcance, MARGEN_DE_DISCO, PISO_DE_AUDIO};
+
+    #[test]
+    fn dos_capitulos_de_un_pdf_no_se_guardan_con_la_misma_clave() {
+        let capitulo = |href: &str, desde, hasta| Alcance::Chapter {
+            edition_id: "e".into(),
+            hrefs: vec![href.into()],
+            from_position: desde,
+            to_position: hasta,
+            title: String::new(),
+        };
+        let primero = capitulo("/", Some(1), Some(9)).clave();
+        assert_ne!(primero, capitulo("/", Some(9), None).clave());
+        assert!(!primero.is_empty());
+        // Un EPUB conserva la suya: lo ya preparado se sigue encontrando.
+        assert_eq!(capitulo("c1.xhtml", None, None).clave(), "c1.xhtml");
+    }
 
     #[test]
     fn la_muestra_corta_al_final_de_una_frase() {

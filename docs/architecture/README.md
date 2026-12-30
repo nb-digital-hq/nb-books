@@ -104,7 +104,8 @@ erDiagram
 Tablas de soporte: `settings`, `network_consents` y `network_log` (puerta de red),
 `metadata_provenance` y `metadata_suggestions`, `import_runs`, `import_duplicates` e `import_rejections`,
 `documents_fts` y `catalog_fts` (FTS5), `search_status` e `index_probes`, `vocabulary`, `study_cards`,
-`concepts`, `ai_reports` y `ai_sends`, `audio_sections` y `audio_marks`,
+`concepts`, `ai_reports` y `ai_sends`, `audio_sections`, `audio_marks`, `audio_lines`,
+`audio_chapters` y `audio_listening`, `ajustes_de_nombres`,
 `vector_excluded_editions` y `vector_excluded_collections`, `shelf_counts` y `app_metadata`.
 
 ## 3.1 NB Hub en segundo plano
@@ -137,6 +138,7 @@ contrato de residencia de NB Hub.
 | [Reader contracts](reader-contracts.md) | Locator y abstracción de formatos |
 | [Versioning](versioning.md) | Contratos versionados y su compatibilidad |
 | [Mobile contract](mobile-contract.md) | Lo que el servidor local ofrece a NB Books Mobile: emparejamiento, manifiesto, subida y Leer en el PC |
+| [Ecosistema NB Hub](hub-suite.md) | Tablero, Spotlight NB, Agenda, copias `.nbbackup`, modelos compartidos y funciones con otras apps |
 | [API](api/README.md) | Eventos, servicios, esquemas, formato de exportación |
 
 ### Datos

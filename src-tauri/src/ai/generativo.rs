@@ -334,8 +334,28 @@ impl GenerativoLocal {
 
     /// Genera sobre el modelo cargado, cargándolo si hace falta.
     fn generar_con(self: &Arc<Self>, request: &Request) -> NbResult<String> {
-        let presupuesto = self.presupuesto();
         let entrada = self.elegido();
+        self.con_modelo(entrada, |modelo| escribir(modelo, request, &self.cancelado))
+    }
+
+    /// Los segundos de una función de estudio típica en este equipo, **medidos**: a qué
+    /// ritmo lee y a qué ritmo escribe, sobre un texto corto.
+    ///
+    /// # Errors
+    ///
+    /// [`NbError::ComponentUnavailable`] si no cabe en el tope de memoria, y los de
+    /// cargarlo y ejecutarlo.
+    pub fn medir(self: &Arc<Self>, entrada: &'static Modelo) -> NbResult<f32> {
+        self.con_modelo(entrada, medir_ritmo)
+    }
+
+    /// Hace algo con `entrada` cargado, cargándolo si hace falta.
+    fn con_modelo<T>(
+        self: &Arc<Self>,
+        entrada: &'static Modelo,
+        hacer: impl FnOnce(&mut Cargado) -> NbResult<T>,
+    ) -> NbResult<T> {
+        let presupuesto = self.presupuesto();
         if !super::modelo::cabe(entrada, presupuesto) {
             return Err(NbError::ComponentUnavailable);
         }
@@ -356,10 +376,82 @@ impl GenerativoLocal {
         let Some(modelo) = cargado.as_mut() else {
             return Err(NbError::Internal);
         };
-        let resultado = escribir(modelo, request, &self.cancelado);
+        let resultado = hacer(modelo);
         modelo.uso = Instant::now();
         resultado
     }
+}
+
+/// El texto con el que se miden los modelos: del largo de un fragmento de libro.
+pub const TEXTO_DE_PRUEBA: &str = "La imprenta llegó a la ciudad en otoño y cambió el modo \
+de trabajar de los copistas. Hasta entonces, cada libro pasaba meses en un taller; desde \
+aquel año, un oficial y dos aprendices podían sacar en una semana los pliegos que antes \
+ocupaban a diez personas. No todos lo celebraron. Los maestros más antiguos temían perder \
+el oficio, y algunos lectores decían que una página sin la mano de nadie no merecía la \
+misma confianza. Con el tiempo, los talleres que supieron repartir el trabajo entre la \
+prensa y la pluma fueron los que siguieron abiertos.";
+
+/// Las fichas que lee y escribe una función de estudio típica: ver
+/// `docs/architecture/ai/local-models.md`, sección 6.
+const FICHAS_LEIDAS: f32 = 1_700.0;
+const FICHAS_ESCRITAS: f32 = 300.0;
+/// Las que se escriben para medir.
+const FICHAS_DE_PRUEBA: usize = 12;
+
+fn medir_ritmo(modelo: &mut Cargado) -> NbResult<f32> {
+    let fallo = |_: candle_core::Error| {
+        tracing::warn!("la prueba de velocidad del modelo falló");
+        NbError::Internal
+    };
+    let ids = modelo
+        .tokenizador
+        .encode(TEXTO_DE_PRUEBA, false)
+        .map_err(|_| NbError::Internal)?
+        .get_ids()
+        .to_vec();
+    let Cargado {
+        red,
+        grupo,
+        dispositivo,
+        ..
+    } = modelo;
+    red.olvidar_el_contexto();
+    grupo.install(|| {
+        let mut posicion = 0;
+        let mut leidas = 0.0_f32;
+        let mut reloj = Instant::now();
+        for (i, tramo) in ids.chunks(TRAMO_DE_LECTURA).enumerate() {
+            let entrada = Tensor::new(tramo, &*dispositivo)
+                .and_then(|t| t.unsqueeze(0))
+                .map_err(fallo)?;
+            red.adelante(&entrada, posicion).map_err(fallo)?;
+            posicion += tramo.len();
+            // El primer tramo trae los pesos a memoria: el reloj empieza después.
+            if i == 0 {
+                reloj = Instant::now();
+            } else {
+                #[allow(clippy::cast_precision_loss)]
+                let cuantas = tramo.len() as f32;
+                leidas += cuantas;
+            }
+        }
+        let por_leida = reloj.elapsed().as_secs_f32() / leidas.max(1.0);
+
+        let siguiente = ids.first().copied().ok_or(NbError::Internal)?;
+        let reloj = Instant::now();
+        for _ in 0..FICHAS_DE_PRUEBA {
+            let entrada = Tensor::new(&[siguiente], &*dispositivo)
+                .and_then(|t| t.unsqueeze(0))
+                .map_err(fallo)?;
+            red.adelante(&entrada, posicion).map_err(fallo)?;
+            posicion += 1;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let por_escrita = reloj.elapsed().as_secs_f32() / FICHAS_DE_PRUEBA as f32;
+        red.olvidar_el_contexto();
+        tracing::info!(por_leida, por_escrita, "ritmo medido del modelo que genera");
+        Ok(por_leida * FICHAS_LEIDAS + por_escrita * FICHAS_ESCRITAS)
+    })
 }
 
 /// La conversación en el formato de chat de Qwen.

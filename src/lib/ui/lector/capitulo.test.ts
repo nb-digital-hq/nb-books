@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Locator, NavigationEntry } from '$lib/bindings';
 
-import { capituloDe, PAGINAS_SIN_INDICE } from './capitulo';
+import { capituloDe, PAGINAS_SIN_INDICE, tramosPreparables } from './capitulo';
 
 function locator(href: string, position: number | null = null): Locator {
   return {
@@ -44,5 +44,37 @@ describe('el capítulo de las funciones de estudio', () => {
     const c = capituloDe([], locator('documento', 7));
     expect(c.desde).toBe(7);
     expect(c.hasta).toBe(7 + PAGINAS_SIN_INDICE);
+  });
+});
+
+describe('las partes que se preparan por separado', () => {
+  it('varios capítulos en un mismo archivo salen una sola vez, con su rango', () => {
+    const tramos = tramosPreparables([
+      entrada('Carta 1', locator('a.xhtml#c1')),
+      entrada('Carta 2', locator('a.xhtml#c2'), [entrada('Posdata', locator('a.xhtml#p'))]),
+      entrada('Capítulo 1', locator('b.xhtml'), [entrada('Uno', locator('b.xhtml#s1'))]),
+      entrada('Parte 2', locator('b.xhtml#p2'), [entrada('Capítulo 2', locator('c.xhtml'))])
+    ]);
+    expect(tramos.map((t) => t.titulo)).toEqual([
+      'Carta 1 – Carta 2',
+      'Capítulo 1 – Parte 2',
+      'Capítulo 2'
+    ]);
+    expect(tramos.map((t) => t.hrefs)).toEqual([['a.xhtml'], ['b.xhtml'], ['c.xhtml']]);
+    expect(new Set(tramos.map((t) => t.clave)).size).toBe(tramos.length);
+  });
+
+  it('en un PDF cada entrada es su tramo de páginas, y ninguna página se queda fuera', () => {
+    const tramos = tramosPreparables([
+      entrada('Uno', locator('/', 1), [entrada('Uno punto uno', locator('/', 4))]),
+      entrada('Dos', locator('/', 9)),
+      entrada('Dos bis', locator('/', 9))
+    ]);
+    expect(tramos.map((t) => [t.titulo, t.desde, t.hasta])).toEqual([
+      ['Uno', 1, 4],
+      ['Uno punto uno', 4, 9],
+      ['Dos – Dos bis', 9, null]
+    ]);
+    expect(new Set(tramos.map((t) => t.clave)).size).toBe(3);
   });
 });

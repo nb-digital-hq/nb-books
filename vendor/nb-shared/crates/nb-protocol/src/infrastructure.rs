@@ -6,6 +6,14 @@ use zeroize::Zeroizing;
 #[serde(transparent)]
 /// Texto sensible con borrado de memoria y Debug redaccionado.
 pub struct Secret(pub Zeroizing<String>);
+impl PartialEq for Secret {
+    fn eq(&self, other: &Self) -> bool {
+        // Comparación sin cortocircuito por contenido (solo la longitud es pública).
+        let (a, b) = (self.0.as_bytes(), other.0.as_bytes());
+        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    }
+}
+impl Eq for Secret {}
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Secret([REDACTED])")

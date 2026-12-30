@@ -14,13 +14,23 @@ nube, ni nada que pase por internet.
 Mientras haya un teléfono que lo necesite, deja encendido **Permitir Teléfonos en la Red Local**. Apagado, NB Books
 no escucha en ningún puerto y el teléfono sigue leyendo lo que ya descargó.
 
+Si el cortafuegos del sistema (el de Windows, `ufw` o firewalld en Linux, o el de aplicaciones de macOS) bloquea a
+NB Books, **Dispositivos** lo avisa al encender el servidor y ofrece **Permitir en el cortafuegos**, que abre la
+ventana de administrador del propio sistema para dejar pasar los puertos 8831 a 8899 y el anuncio en la red local
+(mDNS). Si dices que no, el aviso se queda y puedes volver a pedirlo. En macOS, el sistema también pide permiso de
+red local la primera vez.
+
+En el teléfono, si la cámara no tiene permiso, el lector del QR lo explica y ofrece **Abrir ajustes** o escribir el
+código.
+
 ## Qué viaja y en qué sentido
 
 | Qué | Sentido |
 |---|---|
 | Los libros que eliges, con su ficha y su portada | Del PC al teléfono, solo cuando los descargas |
 | Anotaciones, marcadores, trazos, vocabulario y repasos | De los dos lados, sumándose: nunca se pisan |
-| Por dónde vas | Cada dispositivo guarda el suyo, y puedes saltar al del otro |
+| Por dónde vas | Cada dispositivo guarda el suyo; al abrir un libro, si el otro va más adelante, se te ofrece saltar |
+| Tarjetas que escribes tú y correcciones de «Quién es quién» | De los dos lados; en una tarjeta vale la última edición |
 | Notas de Estudio | Si la editaste en los dos sitios a la vez, la del teléfono llega como nota nueva |
 | Los libros que añades en el teléfono | Se quedan en el teléfono |
 

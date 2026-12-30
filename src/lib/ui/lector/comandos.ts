@@ -55,6 +55,7 @@ export type IdDeComando =
   | 'anotaciones'
   | 'voz'
   | 'indice'
+  | 'mundo'
   | 'ajustes-del-libro'
   | 'modo-de-lectura'
   | 'buscar'
@@ -113,6 +114,7 @@ export interface Atajo {
  */
 export type PanelDelLector =
   | 'indice'
+  | 'mundo'
   | 'anotaciones'
   | 'consulta'
   | 'voz'
@@ -366,6 +368,16 @@ export const COMANDOS: readonly Comando[] = [
     icono: 'indice',
     atajo: { tecla: 'i' },
     panel: 'indice',
+    grupo: 'paneles'
+  },
+  {
+    // `n` de nombres: quién es quién.
+    id: 'mundo',
+    icono: 'mundo',
+    atajo: { tecla: 'n' },
+    // Los nombres salen del texto: sin él no hay a quién buscar.
+    requiere: 'nombres',
+    panel: 'mundo',
     grupo: 'paneles'
   },
   {

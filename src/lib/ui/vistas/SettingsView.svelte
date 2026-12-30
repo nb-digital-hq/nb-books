@@ -50,6 +50,7 @@
   } from '../ajustes/tipos';
   import { hubAdministra } from '$core/ipc/hub';
   import AccesoHub from '../hub/AccesoHub.svelte';
+  import SuiteHub from '../hub/SuiteHub.svelte';
   import Seccion from './Seccion.svelte';
   import SeccionAtajos from '../ajustes/SeccionAtajos.svelte';
   import Switch from '../Switch.svelte';
@@ -57,7 +58,10 @@
 
   interface Props {
     preferencias: Setting[];
-    alCambiar: (clave: string, valor: SettingValue) => void;
+    /** Avisa cuando está guardada, para quien tenga que esperarla. */
+    alCambiar: (clave: string, valor: SettingValue) => unknown;
+    /** Se va a oír una voz de prueba: lo que estuviera leyendo se calla. */
+    alOirVoz?: () => void;
     esquemaOscuro?: boolean;
     etiquetas?: Readonly<Record<string, string>>;
     diagnostico?: DiagnosticsPackage | null;
@@ -94,6 +98,7 @@
     alAutorizarModelo?: (host: string) => void;
     alCancelarModelo?: () => void;
     alQuitarModelo?: (id: string) => void;
+    alMedirModelo?: () => void;
     ia?: EstadoDeIa;
     alIa?: (accion: AccionDeIa, secreto?: string) => void;
     alQuitarReporte?: (id: number) => void;
@@ -104,6 +109,7 @@
   let {
     preferencias,
     alCambiar,
+    alOirVoz,
     esquemaOscuro = false,
     etiquetas,
     diagnostico = null,
@@ -140,6 +146,7 @@
     alAutorizarModelo,
     alCancelarModelo,
     alQuitarModelo,
+    alMedirModelo,
     ia = { proveedor: null, prueba: null, probando: false, envios: [], reportes: [] },
     alIa,
     alQuitarReporte,
@@ -157,10 +164,14 @@
     const destino = seccion;
     if (destino === categoriaActiva) {
       raiz?.closest('main')?.scrollTo?.({ top: 0 });
+      // La columna de contenido se desplaza por su cuenta: también sube.
+      raiz?.querySelector('.nb-ajustes-contenido')?.scrollTo?.({ top: 0 });
       return;
     }
     requestAnimationFrame(() =>
-      raiz?.querySelector(`#nb-ajustes-${destino}`)?.scrollIntoView?.({ block: 'start' })
+      // El bloque no tiene caja (`display: contents`): se trae a la vista su
+      // primera sección.
+      raiz?.querySelector(`#nb-ajustes-${destino} > *`)?.scrollIntoView?.({ block: 'start' })
     );
   });
 
@@ -212,18 +223,17 @@
     <h1 class="nb-ajustes-titulo">{texto('region')}</h1>
     {#if categoriaActiva === 'apariencia'}
       <SeccionApariencia {valores} {texto} {alCambiar} />
-      <div id="nb-ajustes-accesibilidad">
-        <SeccionAccesibilidadIdioma {valores} {texto} {alCambiar} />
-      </div>
       <Seccion titulo={texto('seguirEnBandeja')}>
         <div class="nb-fila">
-          <span class="nb-fila-texto">{texto('seguirEnBandejaAyuda')}</span><Switch
+          <span class="nb-ayuda">{texto('seguirEnBandejaAyuda')}</span><Switch
             etiqueta={texto('seguirEnBandeja')}
             activo={valores.get('seguir_en_bandeja') === true}
             alCambiar={(v) => alCambiar('seguir_en_bandeja', v)}
           />
         </div>
       </Seccion>
+    {:else if categoriaActiva === 'accesibilidad'}
+      <SeccionAccesibilidadIdioma {valores} {texto} {alCambiar} />
     {:else if categoriaActiva === 'biblioteca'}
       <SeccionBibliotecaAcerca
         seccion="biblioteca"
@@ -238,82 +248,84 @@
       />
       <Seccion titulo={texto('sugerenciasEnInicio')}>
         <div class="nb-fila">
-          <span class="nb-fila-texto">{texto('sugerenciasEnInicioAyuda')}</span><Switch
+          <span class="nb-ayuda">{texto('sugerenciasEnInicioAyuda')}</span><Switch
             etiqueta={texto('sugerenciasEnInicio')}
             activo={valores.get('home_suggestions') !== false}
             alCambiar={(v) => alCambiar('home_suggestions', v)}
           />
         </div>
       </Seccion>
-      <div id="nb-ajustes-almacenamiento">
-        <SeccionBibliotecaAcerca
-          seccion="almacenamiento"
-          {texto}
-          diccionario={t}
-          {alExportarBiblioteca}
-          {exportandoBiblioteca}
-          {alBorrarDatos}
-          {informe}
-          {componentes}
-        />
-      </div>
-      <div id="nb-ajustes-indice">
-        <SeccionRedIndice
-          seccion="indice"
+    {:else if categoriaActiva === 'almacenamiento'}
+      <SeccionBibliotecaAcerca
+        seccion="almacenamiento"
+        {texto}
+        diccionario={t}
+        {alExportarBiblioteca}
+        {exportandoBiblioteca}
+        {alBorrarDatos}
+        {informe}
+        {componentes}
+      />
+    {:else if categoriaActiva === 'indice'}
+      <SeccionRedIndice
+        seccion="indice"
+        {valores}
+        {texto}
+        {alCambiar}
+        {indice}
+        {indicePausado}
+        {alPausarIndice}
+        {alRehacerIndice}
+      />
+    {:else if categoriaActiva === 'voz'}
+      <SeccionVoz
+        {valores}
+        {texto}
+        {alCambiar}
+        alOir={alOirVoz}
+        {red}
+        {credencial}
+        {puntoDeVoz}
+        {avanceDeModelo}
+        {modeloPideAutorizar}
+        {falloDeModelo}
+        queSale={modelos?.models[0]?.whatIsSent ?? ''}
+        {alAutorizarModelo}
+        {alAutorizarVoz}
+        {alGuardarCredencial}
+        {alBorrarCredencial}
+        {alDescargarModelo}
+        {alCancelarModelo}
+        {alQuitarModelo}
+      />
+    {:else if categoriaActiva === 'modelos'}
+      {#if gestionadoPorHub}
+        <Seccion titulo={texto('modelos')}>
+          <p class="nb-ayuda" role="status">
+            <strong>{texto('gestionadoEnHub')}</strong>. {texto('gestionadoEnHubAyuda')}
+          </p>
+        </Seccion>
+      {:else}
+        <SeccionModelosIa
           {valores}
           {texto}
           {alCambiar}
-          {indice}
-          {indicePausado}
-          {alPausarIndice}
-          {alRehacerIndice}
-        />
-      </div>
-      <div id="nb-ajustes-voz">
-        <SeccionVoz
-          {valores}
-          {texto}
-          {alCambiar}
-          {red}
-          {credencial}
-          {puntoDeVoz}
+          {modelos}
           {avanceDeModelo}
-          {alAutorizarVoz}
-          {alGuardarCredencial}
-          {alBorrarCredencial}
+          {modeloPideAutorizar}
+          {falloDeModelo}
           {alDescargarModelo}
+          {alAutorizarModelo}
           {alCancelarModelo}
           {alQuitarModelo}
+          {alMedirModelo}
+          {ia}
+          {alIa}
+          {alQuitarReporte}
         />
-      </div>
-      <div id="nb-ajustes-modelos">
-        {#if gestionadoPorHub}
-          <Seccion titulo={texto('modelos')}>
-            <p class="nb-ayuda" role="status">
-              <strong>{texto('gestionadoEnHub')}</strong>. {texto('gestionadoEnHubAyuda')}
-            </p>
-          </Seccion>
-        {:else}
-          <SeccionModelosIa
-            {valores}
-            {texto}
-            {alCambiar}
-            {modelos}
-            {avanceDeModelo}
-            {modeloPideAutorizar}
-            {falloDeModelo}
-            {alDescargarModelo}
-            {alAutorizarModelo}
-            {alCancelarModelo}
-            {alQuitarModelo}
-            {ia}
-            {alIa}
-            {alQuitarReporte}
-          />
-        {/if}
-      </div>
+      {/if}
     {:else if categoriaActiva === 'privacidad'}
-      <div id="nb-ajustes-red">
+      <div id="nb-ajustes-red" class="nb-ajustes-bloque">
         <SeccionRedIndice
           seccion="red"
           {valores}
@@ -325,7 +337,7 @@
           alIrASeccion={(destino) => (seccion = destino)}
         />
       </div>
-      <div id="nb-ajustes-permisos">
+      <div id="nb-ajustes-permisos" class="nb-ajustes-bloque">
         <SeccionRedIndice
           seccion="permisos"
           {valores}
@@ -341,17 +353,17 @@
       <SeccionAtajos {texto} />
     {:else if categoriaActiva === 'hub'}
       <AccesoHub />
-      <div id="nb-ajustes-telefonos">
-        <Seccion titulo={texto('movilSeccion')}>
-          {#if gestionadoPorHub}
-            <p class="nb-ayuda" role="status">
-              <strong>{texto('gestionadoEnHub')}</strong>. {texto('gestionadoEnHubAyuda')}
-            </p>
-          {:else}
-            <TelefonosPanel {texto} />
-          {/if}
-        </Seccion>
-      </div>
+      <SuiteHub />
+    {:else if categoriaActiva === 'telefonos'}
+      <Seccion titulo={texto('movilSeccion')}>
+        {#if gestionadoPorHub}
+          <p class="nb-ayuda" role="status">
+            <strong>{texto('gestionadoEnHub')}</strong>. {texto('gestionadoEnHubAyuda')}
+          </p>
+        {:else}
+          <TelefonosPanel {texto} />
+        {/if}
+      </Seccion>
     {:else if categoriaActiva === 'acerca'}
       <SeccionBibliotecaAcerca
         seccion="acerca"
@@ -361,7 +373,7 @@
         {componentes}
         {avisosLegales}
       />
-      <div id="nb-ajustes-diagnostico">
+      <div id="nb-ajustes-diagnostico" class="nb-ajustes-bloque">
         <SeccionBibliotecaAcerca
           seccion="diagnostico"
           {texto}

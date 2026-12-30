@@ -20,7 +20,14 @@
 import type { NombreDeIcono } from '../iconos';
 
 /** Los destinos de ADR-013. */
-export type Destino = 'inicio' | 'biblioteca' | 'perfil' | 'lector' | 'estudio' | 'ajustes';
+export type Destino =
+  | 'inicio'
+  | 'biblioteca'
+  | 'perfil'
+  | 'lector'
+  | 'audiolibros'
+  | 'estudio'
+  | 'ajustes';
 
 /** Qué hace falta saber para decidir qué destinos se ven. */
 export interface ContextoDeNavegacion {
@@ -49,6 +56,7 @@ export const DESTINOS: readonly EntradaDeNavegacion[] = [
   { destino: 'inicio', icono: 'inicio' },
   { destino: 'biblioteca', icono: 'biblioteca' },
   { destino: 'perfil', icono: 'autor' },
+  { destino: 'audiolibros', icono: 'auriculares' },
   { destino: 'estudio', icono: 'estudio' },
   { destino: 'ajustes', icono: 'ajustes', alPie: true }
 ];

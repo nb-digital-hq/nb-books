@@ -52,7 +52,31 @@ la de Internet Archive sobre `collection:(librivoxaudio)`.
 | **Catálogos de audiolibros de voz humana** | Ver la sección 3: es otro producto, no una función del lector |
 | **Un formato propio de alineación** | La alineación se expresa en `Locator` y se intercambia en EPUB 3 Media Overlays |
 
-## 5. Herramientas de alineación de referencia
+## 5. El audiolibro como experiencia propia
+
+Un audiolibro es el audio que NB Books prepara de un libro de la persona con la voz neuronal local. No es un archivo
+exportado ni una grabación ajena (sección 3), y no vive escondido en el panel de voz del Lector:
+
+| Pieza | Qué hace |
+|---|---|
+| **Audiolibros**, en Biblioteca | La estantería con lo preparado. Primero «Seguir escuchando», con lo que falta |
+| Vista de escucha | Portada grande, capítulos y el texto, con la frase que suena iluminada. Pulsar una frase la reproduce |
+| Barra propia | Sigue sonando mientras se navega, se estudia o se cambia de sección |
+| «Leer desde aquí» | Abre el Lector en el pasaje que suena, por su `Locator` |
+
+Reglas que la sostienen:
+
+1. **La luz no se inventa.** El instante de cada frase se mide al sintetizarla. Lo que se preparó sin esa medida se
+   escucha igual, sin iluminar, y lo dice.
+2. **Escuchar y leer son dos posiciones.** Quedarse dormido con el audiolibro no mueve la página del libro.
+3. **Suena una cosa.** Empezar un audiolibro para la lectura en voz alta, y al revés.
+4. **No pesa.** Los controles son los de siempre -quince segundos atrás, treinta adelante, capítulo, velocidad- y la
+   vista no enseña ondas ni animaciones: la frase iluminada ya dice por dónde va.
+
+El audio se guarda en Ogg Opus: a la calidad de una voz ocupa una fracción de lo que ocuparía en otros formatos y lo
+reproducen los tres sistemas de escritorio y Android. iOS no abre ese contenedor con su reproductor.
+
+## 6. Herramientas de alineación de referencia
 
 Para quien quiera producir EPUB con narración sincronizada fuera de la aplicación:
 

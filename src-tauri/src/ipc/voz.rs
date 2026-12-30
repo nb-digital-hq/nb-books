@@ -5,6 +5,7 @@ use tauri::State;
 use ts_rs::TS;
 
 use crate::error::{NbError, NbResult};
+use crate::voice::neuronal::Sintetizador;
 use crate::AppState;
 
 /// Qué puede hacer la voz del runtime en esta máquina.
@@ -73,36 +74,48 @@ pub fn synthesize_speech(state: State<'_, AppState>, text: String, rate: f32) ->
 ///
 /// Cota: una, la del catálogo compilado en el binario.
 ///
-/// # Medir o no medir
-///
-/// Con `measure`, si está instalada y cabe, **se carga y se sintetiza una frase
-/// corta** para saber su factor de tiempo real: tarda unos segundos y ocupa 600 MB
-/// hasta que se suelta. Es lo que pide Ajustes, donde se ve el factor.
-///
-/// Sin `measure` **no carga nada**: dice lo que se sabe -instalada, si cabe, y el
-/// factor si ya se midió-. Es lo que pide el narrador al arrancar. Hasta el
-/// 2026-09-22 siempre medía, así que con la voz neuronal elegida **cada arranque
-/// cargaba el modelo y lo calibraba** aunque nadie fuera a escuchar nada. Desde ese
-/// día lento no quita la voz -recomendar no es obligar-, así que no hace falta
-/// medir para ofrecerla: la medida solo decide el aviso, y llega con la primera
-/// síntesis.
+/// **No carga ni mide nada**: enseña lo que dio la última prueba de velocidad, que se
+/// hace al instalarla y se repite con [`run_speed_test`]. Hasta el 2026-12-28 Ajustes la
+/// medía cada vez que se abría, y eran entre seis y quince segundos de procesador.
 ///
 /// # Errors
 ///
 /// No falla: lo que no se puede hacer viaja como motivo dentro de la vista.
 #[tauri::command(async)]
-pub fn neural_voice(
-    state: State<'_, AppState>,
-    measure: bool,
-) -> NbResult<crate::voice::neuronal::VistaDeLaVoz> {
-    Ok(if measure {
-        state.voz_neuronal.vista()
-    } else {
-        state.voz_neuronal.vista_sin_cargar()
-    })
+pub fn neural_voice(state: State<'_, AppState>) -> NbResult<crate::voice::neuronal::VistaDeLaVoz> {
+    Ok(state.voz_neuronal.vista())
 }
 
-/// Sintetiza un tramo con la voz neuronal local y devuelve la ruta del audio.
+/// Los locutores: quiénes son, cuáles están instalados y si este equipo los ejecuta.
+///
+/// Cota: los del catálogo compilado en el binario. No carga nada.
+///
+/// # Errors
+///
+/// No falla.
+#[tauri::command(async)]
+pub fn announcers(
+    state: State<'_, AppState>,
+) -> NbResult<crate::voice::locutores::VistaDeLocutores> {
+    Ok(state.voces.locutores.vista())
+}
+
+/// Ejecuta la prueba de velocidad de un modelo instalado, de voz o de IA, y guarda lo
+/// que dé. Tarda segundos: solo se hace cuando la persona la pide.
+///
+/// # Errors
+///
+/// - [`NbError::DocumentNotFound`] si el identificador no es de ningún catálogo.
+/// - [`NbError::ComponentUnavailable`] si no está instalado o no cabe en el tope de
+///   memoria.
+/// - Los de ejecutar el modelo.
+#[tauri::command(async)]
+pub fn run_speed_test(state: State<'_, AppState>, id: String) -> NbResult<crate::medidas::Prueba> {
+    state.ia.medir(&id)
+}
+
+/// Sintetiza un tramo con una voz de este equipo —la neuronal o un locutor, según cuál
+/// se pida— y devuelve la ruta del audio.
 ///
 /// Devuelve una ruta y no el audio por lo mismo que `synthesize_speech`: son
 /// cientos de kilobytes por párrafo y el webview ya sabe leer de la caché por el
@@ -122,10 +135,9 @@ pub fn synthesize_neural_speech(
     rate: f32,
 ) -> NbResult<String> {
     let carpeta = state.paths.cache.join("voz-neuronal");
-    let archivo =
-        state
-            .voz_neuronal
-            .sintetizar_a_archivo(&carpeta, &text, voice.as_deref(), rate)?;
+    let archivo = state
+        .voces
+        .sintetizar_a_archivo(&carpeta, &text, voice.as_deref(), rate)?;
     Ok(archivo.to_string_lossy().into_owned())
 }
 
@@ -145,6 +157,21 @@ pub fn estimate_audio(
     voice: Option<String>,
 ) -> NbResult<crate::voice::preparacion::Estimacion> {
     state.audio.estimar(&scope, voice.as_deref())
+}
+
+/// El índice de un libro, para elegir capítulos que preparar sin abrirlo en el lector.
+///
+/// Cota: la del índice del propio documento, la misma con la que se abre.
+///
+/// # Errors
+///
+/// [`NbError::DocumentNotFound`] si la edición no existe o su archivo falta.
+#[tauri::command(async)]
+pub fn audio_chapters(
+    state: State<'_, AppState>,
+    edition_id: String,
+) -> NbResult<crate::reader::provider::Navigation> {
+    state.audio.capitulos(&edition_id)
 }
 
 /// Sintetiza una muestra corta **del propio libro**, para decidir antes de esperar.
@@ -231,7 +258,7 @@ pub fn audio_queue(state: State<'_, AppState>) -> NbResult<Vec<crate::voice::pre
     Ok(state.audio.cola())
 }
 
-/// Corta la preparación en curso y vacía la cola. **Lo hecho se queda.**
+/// Corta la preparación en curso y vacía la cola. **No deja nada a medias.**
 ///
 /// # Errors
 ///
@@ -285,6 +312,93 @@ pub fn forget_audio(
     scope: crate::voice::preparacion::Alcance,
 ) -> NbResult<()> {
     state.audio.olvidar(&scope)
+}
+
+/// La estantería de audiolibros, con la ficha de sus libros.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct AudiobookShelf {
+    /// Cota: `limit`.
+    pub entries: Vec<crate::voice::escucha::EnEstanteria>,
+    /// Los libros de esas entradas, sin repetir. Cota: `limit`.
+    pub books: Vec<crate::browse::BrowseItem>,
+}
+
+/// Los audiolibros preparados: primero lo que se está escuchando.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la base no responde.
+#[tauri::command(async)]
+pub fn audiobooks(state: State<'_, AppState>, limit: u32, offset: u32) -> NbResult<AudiobookShelf> {
+    let entries = state.audio.estanteria(limit, offset)?;
+    let mut ids: Vec<String> = Vec::new();
+    for entrada in &entries {
+        if !ids.contains(&entrada.edition_id) {
+            ids.push(entrada.edition_id.clone());
+        }
+    }
+    let conn = state.db.connection()?;
+    let mut books = crate::browse::items_por_id(&conn, &ids)?;
+    // La portada va por nombre en el catálogo y cruza el puente como ruta de la
+    // miniatura, igual que en `browse_library`.
+    let nombres: Vec<Option<String>> = books.iter().map(|b| b.cover_path.clone()).collect();
+    let rutas = crate::covers::para_rejilla_en_lote(&state.paths.cache.join("portadas"), &nombres);
+    for (libro, ruta) in books.iter_mut().zip(rutas) {
+        libro.cover_path = ruta.map(|r| r.to_string_lossy().into_owned());
+    }
+    Ok(AudiobookShelf { entries, books })
+}
+
+/// Un audiolibro listo para sonar: su archivo, sus capítulos y por dónde se iba.
+///
+/// Cota: las marcas las acota prepararlo, y los capítulos son los del índice.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la base no responde.
+#[tauri::command(async)]
+pub fn audiobook(
+    state: State<'_, AppState>,
+    section_id: String,
+) -> NbResult<Option<crate::voice::escucha::Audiolibro>> {
+    state.audio.audiolibro(&section_id)
+}
+
+/// Las frases de un audiolibro alrededor de un instante, para seguir lo que suena.
+///
+/// Devuelve hasta `limit` frases: un tercio antes de la que suena y el resto detrás.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la base no responde.
+#[tauri::command(async)]
+pub fn audiobook_lines(
+    state: State<'_, AppState>,
+    section_id: String,
+    at_ms: u64,
+    limit: u32,
+) -> NbResult<Vec<crate::voice::escucha::LineaDeAudio>> {
+    let conn = state.db.connection()?;
+    let suena = crate::voice::escucha::linea_en(&conn, &section_id, at_ms)?;
+    crate::voice::escucha::lineas(&conn, &section_id, suena.saturating_sub(limit / 3), limit)
+}
+
+/// Apunta por dónde se va escuchando un audiolibro.
+///
+/// # Errors
+///
+/// - [`NbError::DocumentNotFound`] si la preparación ya no existe.
+/// - [`NbError::StorageFailure`] si la base no responde.
+#[tauri::command(async)]
+pub fn save_listening(
+    state: State<'_, AppState>,
+    section_id: String,
+    position_ms: u64,
+) -> NbResult<()> {
+    let conn = state.db.connection()?;
+    crate::voice::escucha::apuntar(&conn, &section_id, position_ms, None)
 }
 
 /// La dirección exacta a la que se mandaría el texto, tal y como la entiende el

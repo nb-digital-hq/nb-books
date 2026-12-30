@@ -1,15 +1,28 @@
-//! Anuncio operativo e instancia única por aplicación/perfil en Linux.
+//! Anuncio operativo e instancia única por aplicación/perfil en Linux y Windows.
 //! Descubrir no autoriza; el consumidor todavía comprueba ejecutable, PID y desafío.
 use crate::capability::{Epoch, Identifier, ResourceKey};
+#[cfg(target_os = "linux")]
 use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{DirBuilder, File},
+    fs::File,
     io::{Read, Write},
     num::NonZeroU32,
+};
+
+#[cfg(target_os = "linux")]
+use std::{
+    fs::DirBuilder,
     os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
 };
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::Directory;
+#[cfg(all(windows, test))]
+use windows::root;
 
 const LIMIT: usize = 4096;
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +76,7 @@ impl Advertisement {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn validate(file: &File, directory: bool) -> Result<()> {
     let info = file.metadata().map_err(|_| Error::Storage)?;
     if info.uid() != rustix::process::geteuid().as_raw()
@@ -73,6 +87,7 @@ fn validate(file: &File, directory: bool) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(target_os = "linux")]
 fn root() -> Result<PathBuf> {
     if let Some(base) = std::env::var_os("XDG_RUNTIME_DIR") {
         let base = PathBuf::from(base);
@@ -95,7 +110,9 @@ fn root() -> Result<PathBuf> {
         .map_err(|_| Error::Storage)?
         .join(format!("nb-local-{}", rustix::process::geteuid().as_raw())))
 }
+#[cfg(target_os = "linux")]
 struct Directory(File);
+#[cfg(target_os = "linux")]
 impl Directory {
     fn root(create: bool) -> Result<Option<Self>> {
         let path = root()?;
@@ -182,7 +199,7 @@ fn namespace(app: &Identifier, profile: &Identifier, create: bool) -> Result<Opt
     )
 }
 
-/// Bloqueo de inode persistente: nunca se elimina para sustituir una instancia.
+/// Archivo de bloqueo persistente: nunca se elimina para sustituir una instancia.
 pub struct Claim {
     directory: Directory,
     app: Identifier,
@@ -235,6 +252,7 @@ impl Claim {
             .and_then(|_| staging.sync_all())
             .map_err(|_| Error::Storage)?;
         drop(staging);
+        #[cfg(target_os = "linux")]
         rustix::fs::renameat(
             &self.directory.0,
             "instance.next",
@@ -242,7 +260,10 @@ impl Claim {
             "instance.json",
         )
         .map_err(|_| Error::Storage)?;
+        #[cfg(windows)]
+        self.directory.publish()?;
         self.published = true;
+        #[cfg(target_os = "linux")]
         self.directory.0.sync_all().map_err(|_| Error::Storage)?;
         Ok(())
     }

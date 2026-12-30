@@ -26,14 +26,18 @@
 <script lang="ts">
   import type { Locator, PageSize, Rendered, TextLayer } from '$lib/bindings';
 
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
 
   import { rutaDeImagen } from '$core/ipc';
   import { textos } from '$lib/i18n';
   import { avisarQueElLectorPinta } from '../vistas/significado.svelte';
-  import { Spinner } from '$ui';
+  import Spinner from '../Spinner.svelte';
   import { esRutaDeArchivo } from '$core/reader';
-  import type { Bloque } from './estado';
+  import { rangoDeLaFrase } from './frase';
+  import { parrafoDe, seLee } from './anclaje';
+  import { estirar, LETRA } from './capaDeTexto';
+  import { type Hueco, HuecoEnElTexto } from './hueco';
+  import { CITA_MINIMA, LARGO_DE_ANTES, type Bloque } from './estado';
   import type { Composicion } from './libro';
   import { KIT_POR_DEFECTO, filtroDe, modoPorNombre, partirBionica, seAnima } from './modos';
   import {
@@ -56,7 +60,13 @@
     type Marca,
     type Punto
   } from './proyeccion';
-  import { medirMarcas, sePuedePintar, type MarcaMedida } from './resaltados';
+  import {
+    cajasDe,
+    medirMarcas,
+    sePuedePintar,
+    type MarcaMedida,
+    type RectanguloDeMarca
+  } from './resaltados';
 
   interface Props {
     /** Lo que el proveedor devolvió para esta posición. */
@@ -84,6 +94,10 @@
      * texto proyectado, y se resalta **igual que el que narra la voz**.
      */
     sonando?: number | null;
+    /** Lo que la voz está diciendo de ese bloque, para señalarlo y no perderlo de vista. */
+    frase?: string;
+    /** La esquina que el texto deja libre, si algo va en ella. */
+    hueco?: Hueco | null;
     /** Rango seleccionado, si lo hay. */
     rango?: { desde: number; hasta: number } | null;
     /** Se avisa cuando cambian los bloques que hay debajo. */
@@ -97,9 +111,9 @@
      * es el runtime, y una fracción calculada aquí no sabría rellenar los demás
      * selectores del Locator. Ver ADR-004.
      */
-    alDesplazarse?: (cita: string) => void;
+    alDesplazarse?: (cita: string, antes: string, alFinal: boolean) => void;
     /** Se seleccionó texto con el ratón: bloques que toca y texto exacto. */
-    alSeleccionarTexto?: (desde: number, hasta: number, texto: string) => void;
+    alSeleccionarTexto?: (desde: number, hasta: number, texto: string, antes: string) => void;
     /** Ampliación de la página de imagen; 1 es al ancho de la columna. */
     zoom?: number;
     /**
@@ -166,6 +180,8 @@
     cursor = -1,
     narrado = -1,
     sonando = null,
+    frase = '',
+    hueco = null,
     rango = null,
     alCambiarBloques,
     alTocar,
@@ -254,6 +270,7 @@
     if (direccion === 1 && actual >= limite - 1) return false;
     if (direccion === -1 && actual <= 1) return false;
     const reducido = esMovimientoReducido();
+    dejarElViaje();
     contenedor.scrollBy({
       top: contenedor.clientHeight * 0.8 * direccion,
       behavior: reducido ? 'auto' : 'smooth'
@@ -274,6 +291,7 @@
   export function desplazar(px: number): boolean {
     if (!contenedor || composicion?.paginado) return false;
     const antes = contenedor.scrollTop;
+    dejarElViaje();
     contenedor.scrollBy({ top: px, behavior: 'auto' });
     return contenedor.scrollTop !== antes;
   }
@@ -297,9 +315,127 @@
     // El lector está pintando: la preparación de fondo se aparta. Solo
     // cruza el puente con una en marcha, y como mucho cada medio segundo.
     avisarQueElLectorPinta();
-    clearTimeout(reposo);
-    reposo = setTimeout(publicarPrimerBloqueVisible, ESPERA_DE_REPOSO);
+    if (ajuste?.mover()) recolocar();
+    // En un equipo lento el viaje dura más: mientras se mueva, sigue siendo el mismo.
+    const ahora = performance.now();
+    if (ahora < viaje) viaje = Math.min(Math.max(viaje, ahora + 1500), viajeComoMucho);
+    esperarElReposo();
   }
+
+  function esperarElReposo() {
+    clearTimeout(reposo);
+    reposo = setTimeout(() => {
+      const movido = ajuste?.asentar();
+      if (rematarElViaje() || movido) recolocar();
+      if (!loLeido()) apuntarLoLeido();
+      publicarPrimerBloqueVisible();
+    }, ESPERA_DE_REPOSO);
+  }
+
+  const esMarcado = $derived(contenido?.kind === 'markup');
+  /** El texto que rodea la esquina, cuando hay algo en ella. */
+  let ajuste: HuecoEnElTexto | null = null;
+  /** Lo que se ve del libro, para rehacer el hueco cuando cambia. */
+  let [anchoVisible, altoVisible] = $state([0, 0]);
+
+  /** Las marcas, la tinta y la voz van medidas: si el texto se mueve, se miden otra vez. */
+  function recolocar() {
+    if (marcasPintadas.length || tinta.length || rangoDeVoz) cambiosDeTamano += 1;
+  }
+
+  $effect(() => {
+    if (!contenedor || !lienzo || !esMarcado) return;
+    const suyo = new HuecoEnElTexto(contenedor, lienzo);
+    ajuste = suyo;
+    // Una imagen que llega tarde cambia lo que cabe en cada página.
+    const alCargar = () => {
+      if (composicion?.paginado) suyo.rehacer();
+      recolocar();
+    };
+    lienzo.addEventListener('load', alCargar, true);
+    contenedor.addEventListener('wheel', dejarElViaje, { passive: true });
+    const [dentro, marco] = [lienzo, contenedor];
+    return () => {
+      dentro.removeEventListener('load', alCargar, true);
+      marco.removeEventListener('wheel', dejarElViaje);
+      suyo.poner(null, false);
+      if (ajuste === suyo) ajuste = null;
+    };
+  });
+
+  /**
+   * Lo que se está leyendo: el bloque, dónde quedó en la vista y cuánto medía.
+   *
+   * Al cambiar la ventana o la letra, las páginas se reparten de nuevo y el mismo
+   * desplazamiento cae en otro párrafo. Se guarda al parar, porque cuando la página ya
+   * mide otra cosa no hay forma de saber por dónde se iba; y si la vista no se ha movido
+   * sigue valiendo, para que ensanchar y estrechar no lleve cada vez un poco más atrás.
+   */
+  let leido: { bloque: HTMLElement; en: number; arriba: number; alto: number } | null = null;
+  let medidasDeAntes = '';
+
+  function desplazado(): number {
+    if (!contenedor) return 0;
+    return Math.round(composicion?.paginado ? contenedor.scrollLeft : contenedor.scrollTop);
+  }
+
+  function apuntarLoLeido(bloque = primerBloqueVisible()) {
+    leido = null;
+    if (!bloque || !contenedor) return;
+    const caja = bloque.getBoundingClientRect();
+    const arriba = caja.top - contenedor.getBoundingClientRect().top;
+    leido = { bloque, en: desplazado(), arriba, alto: caja.height };
+  }
+
+  /** El bloque que se lee, si la vista sigue donde se apuntó. */
+  function loLeido(): HTMLElement | null {
+    return leido?.bloque.isConnected && leido.en === desplazado() ? leido.bloque : null;
+  }
+
+  /** Lo que se leía, otra vez a la vista después de repartir el texto de nuevo. */
+  function volverALoLeido() {
+    // Yendo hacia la frase que suena, manda ese viaje.
+    if (performance.now() < viaje) return;
+    if (!leido?.bloque.isConnected || !contenedor || !lienzo) return;
+    const { bloque, arriba, alto } = leido;
+    const caja = bloque.getBoundingClientRect();
+    if (composicion?.paginado) {
+      const ancho = contenedor.clientWidth;
+      const x = caja.left - lienzo.getBoundingClientRect().left;
+      if (ancho > 0) contenedor.scrollLeft = Math.floor((x + 1) / ancho) * ancho;
+    } else {
+      // Con el párrafo a medias, se vuelve a la misma altura de él.
+      const queda = arriba < 0 && alto > 0 ? (arriba / alto) * caja.height : arriba;
+      contenedor.scrollTop += caja.top - contenedor.getBoundingClientRect().top - queda;
+    }
+    apuntarLoLeido(bloque);
+  }
+
+  $effect(() => {
+    void bloquesPublicados;
+    void marcadoDelCapitulo;
+    const medidas = JSON.stringify([
+      [anchoVisible, altoVisible],
+      [composicion?.cuerpo, composicion?.interlineado, composicion?.margen, composicion?.ancho],
+      [composicion?.anchoCompleto, composicion?.familia, composicion?.alineacion],
+      [composicion?.paginado, kit?.familia, kit?.bionica]
+    ]);
+    const esquina = hueco && hueco.ancho > 0 && hueco.alto > 0 ? { ...hueco } : null;
+    const paginado = Boolean(composicion?.paginado);
+    if (!lienzo) return;
+    // En el fotograma siguiente: la letra y la medida nuevas ya están puestas.
+    const pedido = requestAnimationFrame(() => {
+      // Al recolocarse el texto, la frase que suena puede quedar cortada arriba.
+      const siguiendo = rangoDeVoz !== null && vozALaVista();
+      ajuste?.poner(esquina, paginado);
+      // En continuo, lo que ocupa el narrador aparta el texto sin moverlo de sitio.
+      if (!siguiendo && (paginado || medidas !== medidasDeAntes)) volverALoLeido();
+      medidasDeAntes = medidas;
+      recolocar();
+      if (siguiendo) llevarALaVoz();
+    });
+    return () => cancelAnimationFrame(pedido);
+  });
 
   onDestroy(() => {
     clearTimeout(reposo);
@@ -342,15 +478,21 @@
       const caja = bloque.getBoundingClientRect();
       const dentro = composicion?.paginado
         ? caja.left >= marco.left - 1 && caja.left < marco.right
-        : caja.bottom > marco.top && caja.top < marco.bottom;
+        : seLee(caja, marco.top, marco.bottom);
       if (dentro) return bloque;
     }
     return null;
   }
 
-  /** Texto comparable: sin espacios repetidos ni diferencias de mayúsculas. */
-  function normal(t: string | null | undefined): string {
-    return (t ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  /** El párrafo al que apunta un locator, si está en este capítulo. */
+  function bloqueDe(locator: Locator): HTMLElement | undefined {
+    // Los que envuelven a otros no cuentan, igual que al mirar por dónde se va.
+    const bloques = [...(lienzo?.querySelectorAll<HTMLElement>(ANCLABLES) ?? [])].filter(
+      (b) => !b.querySelector(ANCLABLES)
+    );
+    const textos = bloques.map((b) => b.textContent ?? '');
+    const cita = locator.text?.highlight ?? '';
+    return bloques[parrafoDe(textos, cita, locator.locations?.progression ?? 0)];
   }
 
   /**
@@ -358,37 +500,17 @@
    *
    * Antes nadie lo hacía: pintar un capítulo dejaba la vista
    * arriba, así que reabrir un libro guardado al 47 % lo enseñaba en el título
-   * de la escena con el indicador diciendo 47 %. Primero se busca el bloque cuya
-   * cita empieza como la del locator, y entre varios el más cercano a su
-   * progresión, que es lo que desambigua un "HAMLET" repetido en una obra de
-   * teatro. Sin cita que encaje, la progresión sola.
+   * de la escena con el indicador diciendo 47 %. Primero se busca el bloque donde
+   * está la cita (`parrafoDe`); sin cita que encaje, la progresión sola.
    */
   export function situar(locator: Locator): void {
     if (!contenedor || !lienzo) return;
     const progreso = locator.locations?.progression ?? 0;
-    const cita = normal(locator.text?.highlight);
-    const bloques = Array.from(lienzo.querySelectorAll<HTMLElement>(ANCLABLES));
-    let destino: HTMLElement | null = null;
-    if (cita.length >= 4 && bloques.length > 0) {
-      let mejor = Number.POSITIVE_INFINITY;
-      bloques.forEach((b, i) => {
-        const texto = normal(b.textContent);
-        if (!(texto.startsWith(cita) || (cita.startsWith(texto.slice(0, 40)) && texto.length >= 8)))
-          return;
-        const distancia = Math.abs(i / bloques.length - progreso);
-        if (distancia < mejor) {
-          mejor = distancia;
-          destino = b;
-        }
-      });
-    }
+    const destino = bloqueDe(locator);
     const paginado = Boolean(composicion?.paginado);
     if (destino) {
-      (destino as HTMLElement).scrollIntoView({
-        block: 'start',
-        inline: 'start',
-        behavior: 'auto'
-      });
+      if (ajuste && !paginado) ajuste.llevar(() => destino.getBoundingClientRect(), 0);
+      else destino.scrollIntoView({ block: 'start', inline: 'start', behavior: 'auto' });
     } else if (progreso > 0) {
       if (paginado) contenedor.scrollLeft = progreso * contenedor.scrollWidth;
       else contenedor.scrollTop = progreso * contenedor.scrollHeight;
@@ -401,6 +523,7 @@
       const ancho = contenedor.clientWidth;
       contenedor.scrollLeft = Math.floor(contenedor.scrollLeft / ancho) * ancho;
     }
+    apuntarLoLeido(destino);
   }
 
   /**
@@ -428,10 +551,24 @@
     if (sobra > 0) contenedor.scrollBy({ top: sobra + 16, behavior: 'auto' });
   }
 
-  export function citaActual(): string | null {
-    const bloque = (llegoAlFinal() ? ultimoBloque() : null) ?? primerBloqueVisible();
+  /** El final de lo que va antes de un punto del capítulo: dice cuál es, si se repite. */
+  function antesDe(colocar: (rango: Range) => void): string {
+    if (!lienzo) return '';
+    const previo = document.createRange();
+    previo.selectNodeContents(lienzo);
+    colocar(previo);
+    return previo.toString().slice(-LARGO_DE_ANTES);
+  }
+
+  /** Por dónde se lee: el texto de su bloque y lo que lleva delante. */
+  export function citaActual(): { cita: string; antes: string; alFinal: boolean } | null {
+    const alFinal = llegoAlFinal();
+    const bloque = (alFinal ? ultimoBloque() : null) ?? loLeido() ?? primerBloqueVisible();
     const cita = bloque?.textContent?.trim() ?? '';
-    return cita.length >= 8 ? cita : null;
+    // Una cita vacía no se puede anclar, y una demasiado corta aparece en
+    // media obra: el runtime la rechazaría o la anclaría en otro sitio.
+    if (!bloque || cita.length < CITA_MINIMA) return null;
+    return { cita, antes: antesDe((r) => r.setEndBefore(bloque)), alFinal };
   }
 
   /**
@@ -451,6 +588,12 @@
     if (!bloque) return 0;
     const indice = Number(bloque.dataset.nbBloque);
     return Number.isFinite(indice) ? indice : 0;
+  }
+
+  /** El texto del capítulo entre dos desplazamientos, o hasta el final. */
+  export function textoEntre(desde: number, hasta: number | null): string {
+    if (!proyectado) return '';
+    return [...proyectado.texto].slice(desde, hasta ?? undefined).join('');
   }
 
   function elementoDeReferencia(): HTMLElement | null {
@@ -514,21 +657,19 @@
       : contenedor.scrollTop + contenedor.clientHeight >= contenedor.scrollHeight - margen;
   }
 
-  /** El último bloque que se puede anclar, que es donde está quien ya lo vio todo. */
+  /**
+   * El último bloque que se puede anclar, que es donde está quien ya lo vio todo. Un «FIN»
+   * suelto no da para una cita: vale el de antes.
+   */
   function ultimoBloque(): HTMLElement | null {
-    const bloques = lienzo?.querySelectorAll<HTMLElement>(ANCLABLES);
-    return bloques && bloques.length > 0 ? (bloques[bloques.length - 1] ?? null) : null;
+    const bloques = Array.from(lienzo?.querySelectorAll<HTMLElement>(ANCLABLES) ?? []);
+    return bloques.findLast((b) => (b.textContent?.trim().length ?? 0) >= CITA_MINIMA) ?? null;
   }
 
   function publicarPrimerBloqueVisible() {
     if (!alDesplazarse) return;
-    const bloque = (llegoAlFinal() ? ultimoBloque() : null) ?? primerBloqueVisible();
-    if (!bloque) return;
-
-    const cita = bloque.textContent?.trim() ?? '';
-    // Una cita vacía no se puede anclar, y una demasiado corta aparece en
-    // media obra: el runtime la rechazaría o la anclaría en otro sitio.
-    if (cita.length >= 8) alDesplazarse(cita);
+    const aqui = citaActual();
+    if (aqui) alDesplazarse(aqui.cita, aqui.antes, aqui.alFinal);
   }
   /*
   /*
@@ -939,10 +1080,12 @@
     const texto = seleccion.toString();
     if (texto.trim().length === 0) return;
     if (!lienzo.contains(seleccion.anchorNode) || !lienzo.contains(seleccion.focusNode)) return;
+    const elegido = seleccion.getRangeAt(0);
     alSeleccionarTexto(
       indiceDelBloque(seleccion.anchorNode),
       indiceDelBloque(seleccion.focusNode),
-      texto
+      texto,
+      antesDe((r) => r.setEnd(elegido.startContainer, elegido.startOffset))
     );
   }
 
@@ -1003,6 +1146,9 @@
     const elementos = Array.from(raiz.querySelectorAll<HTMLElement>(ANCLABLES));
     return elementos.map((elemento, indice) => {
       elemento.dataset.nbBloque = String(indice);
+      // Un párrafo que solo lleva una imagen es una lámina, y va centrado.
+      if (!elemento.textContent?.trim() && elemento.querySelector('img, svg'))
+        elemento.dataset.nbLamina = '';
       return { texto: elemento.textContent?.trim() ?? '' };
     });
   }
@@ -1090,6 +1236,7 @@
   // reactivo: quien lo lee es el propio efecto que lo escribe, y hacerlo
   // reactivo lo volvería a disparar.
   let ultimosBloques: Bloque[] | null = null;
+  let ultimoContenido: Rendered | null = null;
 
   /**
    * Si dos listas de bloques dicen lo mismo. Se compara elemento a elemento en
@@ -1119,13 +1266,16 @@
         : // Sobre una imagen, las unidades anclables son los fragmentos de la
           // capa de texto: son el mismo texto que el runtime buscará al anclar
           // la cita.
-          (capa?.spans ?? []).map((s) => ({ texto: s.text }));
+          (capa?.spans ?? []).map((s) => ({ texto: s.text, alto: s.height, arriba: s.y }));
 
     // Avisar en cada pasada del efecto sería un bucle: quien escucha guarda los
     // bloques en su estado, ese estado vuelve a renderizar esta superficie, y
     // la superficie vuelve a avisar. Se compara antes de hablar.
-    if (mismosTextosDeBloque(ultimosBloques, bloques)) return;
+    // Otro capítulo con el mismo texto -dos páginas en blanco seguidas- sí se avisa: la
+    // voz está esperando a que llegue para seguir.
+    if (contenido === ultimoContenido && mismosTextosDeBloque(ultimosBloques, bloques)) return;
     ultimosBloques = bloques;
+    ultimoContenido = contenido;
     publicaciones += 1;
     bloquesPublicados = publicaciones;
     alCambiarBloques?.(bloques);
@@ -1298,17 +1448,158 @@
   });
 
   /*
-   * El bloque que suena se lleva la vista consigo.
+   * Lo que suena se lleva la vista consigo.
    *
    * Sin esto, escuchar un capítulo entero deja el texto quieto mientras la voz
    * avanza, que es justo lo contrario de "seguir el texto con la voz". No se
    * mueve el foco, solo la vista: mover el foco interrumpiría al lector de
    * pantalla de quien esté usando los dos a la vez.
+   *
+   * Se sigue **la frase** y no el párrafo: uno largo pasa de página a la mitad, y uno
+   * más alto que la ventana, centrado, dejaba fuera su principio. Y si lo que sonaba no
+   * estaba a la vista es que alguien se fue a mirar otra parte: la voz sigue y la vista
+   * se queda donde la dejó.
    */
+  let rangoDeVoz: Range | null = null;
+  let cajasDeVoz = $state<RectanguloDeMarca[]>([]);
+  /** Cuántas frases se han señalado: lo lee quien las mide. */
+  let frasesSenaladas = $state(0);
+  let hastaDonde = { bloque: -1, letra: 0 };
+  let destinoDeVoz: HTMLElement | null = null;
+  let yendo = 0;
+  /** Hasta cuándo el desplazamiento en curso es el de ir a la frase. */
+  let viaje = 0;
+  let viajeComoMucho = 0;
+  /** Quien mueve la página a mano manda: ya no se le lleva a la frase. */
+  const dejarElViaje = () => {
+    viaje = 0;
+  };
+
+  const cajaDeVoz = () =>
+    rangoDeVoz?.getClientRects()[0] ?? destinoDeVoz?.getBoundingClientRect() ?? null;
+
+  function vozALaVista(): boolean {
+    const [c, m] = [cajaDeVoz(), contenedor?.getBoundingClientRect()];
+    // Sin nada antes, empieza ahora: hay que ir.
+    if (!c || !m || performance.now() < yendo) return true;
+    return c.bottom > m.top && c.top < m.bottom && c.right > m.left && c.left < m.right;
+  }
+
+  function llevarALaVoz() {
+    const c = cajaDeVoz();
+    if (!c || !contenedor || !lienzo) return;
+    const m = contenedor.getBoundingClientRect();
+    if (composicion?.paginado) {
+      const ancho = contenedor.clientWidth;
+      const x = c.left - lienzo.getBoundingClientRect().left;
+      if (ancho > 0) contenedor.scrollLeft = Math.floor((x + 1) / ancho) * ancho;
+      return;
+    }
+    const alto = contenedor.clientHeight;
+    const cabe = c.top >= m.top + 8 && c.bottom <= m.bottom - alto * 0.2;
+    if (cabe && !aLoAncho(c, m)) return;
+    const reducido = esMovimientoReducido();
+    yendo = performance.now() + (reducido ? 0 : 700);
+    viaje = performance.now() + 2500;
+    viajeComoMucho = viaje + 6000;
+    // El reposo de un desplazamiento anterior daría este viaje por acabado al empezar.
+    esperarElReposo();
+    contenedor.scrollBy({
+      top: cabe ? 0 : (ajuste?.distancia(cajaDeVoz, alto * 0.2) ?? c.top - m.top - alto * 0.2),
+      left: aLoAncho(c, m),
+      behavior: reducido ? 'auto' : 'smooth'
+    });
+  }
+
+  /** Con la página ampliada, lo que hay que moverse a lo ancho para ver dónde empieza. */
+  const aLoAncho = (c: DOMRect, m: DOMRect) =>
+    c.left >= m.left && c.left <= m.left + m.width * 0.8 ? 0 : c.left - m.left - m.width * 0.1;
+
+  /**
+   * Al ampliar se queda quieto lo que se está mirando: la frase que suena si está a la
+   * vista y, si no, el centro. Sin esto la página crecía desde su esquina.
+   */
+  let zoomPuesto: number | null = null;
+  $effect.pre(() => {
+    const nuevo = zoom;
+    untrack(() => {
+      const [antes, m] = [zoomPuesto, contenedor?.getBoundingClientRect()];
+      zoomPuesto = nuevo;
+      const p = lienzo?.getBoundingClientRect();
+      if (antes === null || antes === nuevo || esMarcado || !m || !p?.width || !p.height) return;
+      const voz = rangoDeVoz && vozALaVista() ? cajaDeVoz() : null;
+      const [x, y] = voz
+        ? [Math.max(voz.left, m.left), Math.max(voz.top, m.top)]
+        : [m.left + m.width / 2, m.top + m.height / 2];
+      const [enX, enY] = [(x - p.left) / p.width, (y - p.top) / p.height];
+      void tick().then(() => {
+        const q = lienzo?.getBoundingClientRect();
+        if (!q) return;
+        contenedor?.scrollBy({
+          left: q.left + enX * q.width - x,
+          top: q.top + enY * q.height - y,
+          behavior: 'instant'
+        });
+      });
+    });
+  });
+
+  /**
+   * Al llegar: por el camino el texto se recoloca junto al cuadro, y desde lejos la frase
+   * podía quedar cortada arriba.
+   */
+  function rematarElViaje(): boolean {
+    const [c, m] = [cajaDeVoz(), contenedor?.getBoundingClientRect()];
+    const ahora = performance.now();
+    if (ahora >= viaje || !ajuste || !c || !m || composicion?.paginado) return false;
+    const falta = c.top - m.top;
+    if (falta >= 0 && c.top < m.bottom) {
+      // Está a la vista. Si solo era un tirón a medio camino, al moverse otra vez sigue.
+      viaje = Math.min(viaje, ahora + 600);
+      return false;
+    }
+    if (falta >= 0 || -falta > m.height) return false;
+    viaje = 0;
+    ajuste.llevar(cajaDeVoz, m.height * 0.2);
+    return true;
+  }
+
+  /** Al seguir tras una pausa: se fue a mirar otra parte, y quien le da a leer quiere verlo. */
+  export function volverALaVoz(): void {
+    llevarALaVoz();
+  }
+
   $effect(() => {
-    if (!lienzo || narradoEfectivo < 0) return;
-    const destino = lienzo.querySelector<HTMLElement>(`[data-nb-bloque="${narradoEfectivo}"]`);
-    destino?.scrollIntoView({ block: 'center', behavior: 'auto' });
+    const [indice, dicha] = [narradoEfectivo, frase];
+    if (!lienzo || indice < 0) {
+      rangoDeVoz = destinoDeVoz = null;
+      hastaDonde = { bloque: -1, letra: 0 };
+      cajasDeVoz = [];
+      return;
+    }
+    const bloque = lienzo.querySelector<HTMLElement>(`[data-nb-bloque="${indice}"]`);
+    if (!bloque) return;
+    const sigue = vozALaVista();
+    // En una página fija los bloques son renglones, y una frase ocupa varios.
+    const fija = contenido?.kind === 'image';
+    const donde = fija ? -2 : indice;
+    const desde = hastaDonde.bloque === donde ? hastaDonde.letra : 0;
+    const encontrada = rangoDeLaFrase(fija ? lienzo : bloque, dicha, desde);
+    destinoDeVoz = bloque;
+    rangoDeVoz = encontrada?.rango ?? null;
+    hastaDonde = { bloque: donde, letra: encontrada?.hasta ?? 0 };
+    untrack(() => {
+      frasesSenaladas += 1;
+      if (sigue) llevarALaVoz();
+    });
+  });
+
+  $effect(() => {
+    void [frasesSenaladas, cambiosDeTamano, anchoVisible];
+    void [composicion?.cuerpo, composicion?.interlineado, composicion?.familia];
+    void [composicion?.margen, composicion?.ancho, composicion?.alineacion];
+    void [composicion?.paginado, kit?.familia, kit?.bionica];
+    cajasDeVoz = lienzo && rangoDeVoz ? cajasDe(rangoDeVoz, lienzo) : [];
   });
 
   function seleccionado(indice: number): boolean {
@@ -1408,15 +1699,34 @@
   }
 </script>
 
+{#snippet dicho()}
+  {#if cajasDeVoz.length > 0}
+    <div class="nb-capa-marcas" aria-hidden="true">
+      {#each cajasDeVoz as caja, indice (indice)}
+        <span
+          class="nb-marca-item nb-dicho"
+          style:left="{caja.left}px"
+          style:top="{caja.top}px"
+          style:width="{caja.width}px"
+          style:height="{caja.height}px"
+        ></span>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   class="nb-superficie"
   bind:this={contenedor}
+  bind:clientWidth={anchoVisible}
+  bind:clientHeight={altoVisible}
   onclick={manejarClic}
   onscroll={manejarScroll}
   onkeydown={teclaDelLapiz}
   onpointerdown={(evento) => {
+    dejarElViaje();
     tipoDePuntero = evento.pointerType;
     apoyarLapiz(evento);
   }}
@@ -1449,6 +1759,7 @@
   data-ancho-completo={composicion?.anchoCompleto ?? false}
   data-alineacion={composicion?.alineacion ?? 'izquierda'}
   data-paginado={composicion?.paginado ?? false}
+  data-con-frase={cajasDeVoz.length > 0 || undefined}
 >
   {#if !contenido}
     <Spinner etiqueta={etiquetas.cargando} />
@@ -1469,6 +1780,7 @@
     >
       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
       {@html marcadoDelCapitulo}
+      {@render dicho()}
       {#if marcasMedidas.length > 0}
         <div class="nb-capa-marcas" aria-hidden="true">
           {#each marcasMedidas as marca (marca.id)}
@@ -1554,6 +1866,7 @@
       style:--nb-zoom={zoom}
     >
       <img src={rutaDeImagen(contenido.path)} alt={etiquetas.pagina} />
+      {@render dicho()}
       {#if marcasMedidas.length > 0}
         <div class="nb-capa-marcas" aria-hidden="true">
           {#each marcasMedidas as marca (marca.id)}
@@ -1585,7 +1898,7 @@
         -->
         <p class="nb-sin-texto">{etiquetas.sinCapaDeTexto}</p>
       {:else if capa}
-        <div class="nb-capa">
+        <div class="nb-capa" class:nb-selectable={!dibujando} style:font-family={LETRA}>
           {#each capa.spans as span, indice (indice)}
             <span
               class="nb-fragmento"
@@ -1594,8 +1907,8 @@
               data-nb-narrado={indice === narradoEfectivo}
               style:left="{span.x * 100}%"
               style:top="{span.y * 100}%"
-              style:width="{span.width * 100}%"
-              style:height="{span.height * 100}%">{span.text}</span
+              style:font-size="{span.height * 100}cqh"
+              style:transform="scaleX({estirar(span, tamano).toFixed(4)})">{span.text}</span
             >
           {/each}
         </div>
@@ -1905,9 +2218,21 @@
     column-fill: auto;
     padding: var(--nb-libro-margen, var(--nb-space-6)) 0;
   }
+  /*
+   * El tope, medido con la letra del texto. Escrito en cada bloque lo medía con la suya:
+   * un título, que es más grande, salía más ancho y empezaba fuera de su columna.
+   */
+  @property --nb-columna {
+    syntax: '<length> | none';
+    inherits: true;
+    initial-value: none;
+  }
+  .nb-superficie[data-paginado='true'] .nb-texto {
+    --nb-columna: var(--nb-libro-ancho, 65ch);
+  }
   .nb-superficie[data-paginado='true'] .nb-texto > :global(*) {
     box-sizing: border-box;
-    max-width: var(--nb-libro-ancho, 65ch);
+    max-width: var(--nb-columna);
     margin-inline: auto;
     padding-inline: var(--nb-space-4);
   }
@@ -1926,13 +2251,46 @@
   .nb-texto :global(img),
   .nb-texto :global(svg),
   .nb-texto :global(video) {
-    max-width: 100%;
+    max-width: min(100%, calc(var(--imagen-ancho, 100%) - var(--metida, 0px)));
+    max-height: var(--imagen-alto, none);
     height: auto;
     object-fit: contain;
     display: block;
     margin: var(--nb-space-4) auto;
     border-radius: var(--nb-radius-xs);
   }
+  /* Como en un libro impreso: a lo ancho, y el pie más pequeño y centrado. */
+  .nb-texto :global(figure) {
+    margin: var(--nb-space-5) 0;
+    text-align: center;
+  }
+  /* En un renglón y no como bloque: junto al narrador, WebKit centra los bloques contando
+     también lo que él ocupa, y se salían por el otro lado. */
+  .nb-texto :global(:is(figure, [data-nb-lamina]) > :is(img, svg)) {
+    display: inline-block;
+    margin-inline: 0;
+    vertical-align: top;
+  }
+  .nb-texto :global([data-nb-lamina]) {
+    text-align: center;
+    text-indent: 0;
+  }
+  .nb-texto :global(figcaption) {
+    font-size: smaller;
+    line-height: 1.45;
+    text-align: center;
+    opacity: 0.8;
+  }
+  /* Una ilustración más alta que la página se partía entre dos. */
+  .nb-superficie[data-paginado='true'] .nb-texto :global(img),
+  .nb-superficie[data-paginado='true'] .nb-texto :global(svg) {
+    max-height: var(
+      --imagen-alto,
+      calc(100cqh - 2 * var(--nb-libro-margen, var(--nb-space-6)) - 2 * var(--nb-space-4))
+    );
+    break-inside: avoid;
+  }
+
   .nb-superficie[data-alineacion='izquierda'] .nb-texto {
     text-align: left;
   }
@@ -1973,7 +2331,26 @@
    */
   .nb-texto :global([data-nb-narrado='true']),
   .nb-fragmento[data-nb-narrado='true'] {
-    box-shadow: inset 0 -0.2em 0 var(--nb-accent-soft);
+    box-shadow: inset 0 -0.15em 0
+      color-mix(in oklab, var(--m3c-primary) 45%, var(--nb-libro-fondo, var(--m3c-surface)));
+  }
+
+  /* Cuando se sabe la frase se señala la frase, y el párrafo queda limpio. */
+  .nb-superficie[data-con-frase] .nb-texto :global([data-nb-narrado='true']) {
+    box-shadow: none;
+  }
+
+  .nb-pagina .nb-dicho {
+    background: color-mix(in oklab, var(--m3c-primary) 26%, transparent);
+  }
+
+  .nb-dicho {
+    border-radius: var(--nb-radius-xs);
+    background: color-mix(
+      in oklab,
+      var(--m3c-primary) 26%,
+      var(--nb-libro-fondo, var(--m3c-surface))
+    );
   }
 
   .nb-texto :global([data-nb-seleccionado='true']) {
@@ -2007,18 +2384,21 @@
   .nb-capa {
     position: absolute;
     inset: 0;
+    /* La letra de cada renglón es una parte del alto de la página, se amplíe lo que se amplíe. */
+    container-type: size;
   }
 
   .nb-fragmento {
     position: absolute;
-    overflow: hidden;
+    transform-origin: 0 0;
     color: transparent;
     white-space: pre;
     line-height: 1;
   }
 
+  /* Traslúcido: debajo está la página, que es una imagen, y un fondo opaco la taparía. */
   .nb-fragmento[data-nb-seleccionado='true'] {
-    background: var(--nb-accent-soft);
+    background: color-mix(in oklab, var(--m3c-primary) 18%, transparent);
   }
 
   .nb-sin-texto {

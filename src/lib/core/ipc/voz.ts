@@ -18,12 +18,18 @@
  */
 
 import type {
+  Announcers,
+  Audiobook,
+  AudiobookLine,
+  AudiobookShelf,
   AudioEstimate,
   AudioJob,
   AudioQueued,
   AudioScope,
+  Navigation,
   NeuralVoice,
-  PreparedAudio
+  PreparedAudio,
+  SpeedTest
 } from '$lib/bindings';
 
 import { call } from './index';
@@ -32,14 +38,20 @@ import { call } from './index';
  * La voz neuronal local: qué modelo es, si está instalado y si esta máquina lo
  * mueve.
  *
- * Con `medir`, carga el modelo y sintetiza una frase corta para saber el factor de
- * tiempo real: tarda unos segundos y ocupa 600 MB hasta que se suelta. Es lo que
- * pide Ajustes. Sin él no carga nada y dice lo que ya se sabe, que es lo que pide el
- * narrador al arrancar: medir en cada arranque era cargar el modelo sin que nadie
- * fuera a escuchar.
+ * No carga ni mide nada: enseña lo que dio la última prueba de velocidad.
  */
-export function neuralVoice(medir = false): Promise<NeuralVoice> {
-  return call<NeuralVoice>('neural_voice', { measure: medir });
+export function neuralVoice(): Promise<NeuralVoice> {
+  return call<NeuralVoice>('neural_voice');
+}
+
+/** Los locutores: quiénes son, cuáles están instalados y si este equipo los ejecuta. */
+export function announcers(): Promise<Announcers> {
+  return call<Announcers>('announcers');
+}
+
+/** Ejecuta la prueba de velocidad de un modelo instalado, de voz o de IA, y la guarda. */
+export function runSpeedTest(id: string): Promise<SpeedTest> {
+  return call<SpeedTest>('run_speed_test', { id });
 }
 
 /**
@@ -60,6 +72,11 @@ export function estimateAudio(scope: AudioScope, voice: string | null): Promise<
  */
 export function sampleAudio(scope: AudioScope, voice: string | null): Promise<string> {
   return call<string>('sample_audio', { scope, voice });
+}
+
+/** El índice de un libro, para elegir capítulos que preparar sin abrirlo. */
+export function audioChapters(editionId: string): Promise<Navigation> {
+  return call<Navigation>('audio_chapters', { editionId });
 }
 
 /** Empieza a preparar, en segundo plano. El avance llega por `AudioJobProgress`. */
@@ -87,7 +104,7 @@ export function audioQueue(): Promise<AudioQueued[]> {
   return call<AudioQueued[]>('audio_queue');
 }
 
-/** Corta la preparación y vacía la cola. Lo hecho se queda. */
+/** Corta la preparación y vacía la cola. No deja nada a medias. */
 export function cancelAudio(): Promise<void> {
   return call<void>('cancel_audio');
 }
@@ -111,4 +128,28 @@ export function preparedAudio(
  */
 export function forgetAudio(scope: AudioScope): Promise<void> {
   return call<void>('forget_audio', { scope });
+}
+
+/** Los audiolibros de este equipo, con la ficha de sus libros. */
+export function audiobooks(limit: number, offset = 0): Promise<AudiobookShelf> {
+  return call<AudiobookShelf>('audiobooks', { limit, offset });
+}
+
+/** Un audiolibro listo para sonar: su archivo, sus capítulos y por dónde se iba. */
+export function audiobook(sectionId: string): Promise<Audiobook | null> {
+  return call<Audiobook | null>('audiobook', { sectionId });
+}
+
+/** Las frases de alrededor de un instante, para seguir lo que suena. */
+export function audiobookLines(
+  sectionId: string,
+  atMs: number,
+  limit: number
+): Promise<AudiobookLine[]> {
+  return call<AudiobookLine[]>('audiobook_lines', { sectionId, atMs, limit });
+}
+
+/** Apunta por dónde se va escuchando. */
+export function saveListening(sectionId: string, positionMs: number): Promise<void> {
+  return call<void>('save_listening', { sectionId, positionMs });
 }

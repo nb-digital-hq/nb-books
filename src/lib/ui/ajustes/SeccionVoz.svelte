@@ -11,22 +11,37 @@
     NeuralVoice,
     SettingValue
   } from '$lib/bindings';
+  import { rutaDeImagen, synthesizeSpeech } from '$core/ipc';
   import { idioma } from '$lib/i18n';
+  import { mensajeDeError } from '$lib/i18n/errores';
+  import type { VozDisponible } from '$lib/voz/contrato';
+  import { fraseDeMuestra, MuestraDeVoz } from '$lib/voz/muestra.svelte';
 
   import Button from '../Button.svelte';
   import Field from '../Field.svelte';
   import Spinner from '../Spinner.svelte';
   import Seccion from '../vistas/Seccion.svelte';
-  import { anfitrionDe, ORIGENES_DE_VOZ } from './tipos';
+  import BotonOir from './BotonOir.svelte';
+  import AvisosDeDescarga from './AvisosDeDescarga.svelte';
+  import PruebaDeVelocidad from './PruebaDeVelocidad.svelte';
+  import VocesParaElegir from './VocesParaElegir.svelte';
+  import { anfitrionDe, lecturaDeVoz, ORIGENES_DE_VOZ } from './tipos';
 
   interface Props {
     valores: ReadonlyMap<string, SettingValue>;
     texto: (clave: string) => string;
-    alCambiar: (clave: string, valor: SettingValue) => void;
+    alCambiar: (clave: string, valor: SettingValue) => unknown;
+    /** Se va a oír una voz: lo que estuviera leyendo se calla. */
+    alOir?: () => void;
     red?: NetworkReport | null;
     credencial?: CredentialStatus | null;
     puntoDeVoz?: string | null;
     avanceDeModelo?: AiInstallProgress | null;
+    modeloPideAutorizar?: string | null;
+    falloDeModelo?: string | null;
+    /** Qué se envía al descargar un modelo, dicho por el runtime. */
+    queSale?: string;
+    alAutorizarModelo?: (host: string) => void;
     alAutorizarVoz?: () => void;
     alGuardarCredencial?: (secreto: string) => void;
     alBorrarCredencial?: () => void;
@@ -39,10 +54,15 @@
     valores,
     texto,
     alCambiar,
+    alOir,
     red = null,
     credencial = null,
     puntoDeVoz = null,
     avanceDeModelo = null,
+    modeloPideAutorizar = null,
+    falloDeModelo = null,
+    queSale = '',
+    alAutorizarModelo,
     alAutorizarVoz,
     alGuardarCredencial,
     alBorrarCredencial,
@@ -56,7 +76,34 @@
     return typeof v === 'string' ? v : defecto;
   };
 
+  const origen = $derived(cadena('voice_provider', 'local'));
+
+  const muestra = new MuestraDeVoz(() => alOir?.());
+  // Se calla al salir de aquí, y también al cambiar de origen.
+  $effect(() => {
+    void origen;
+    return () => muestra.parar();
+  });
+
   let vozNeuronal = $state<NeuralVoice | null>(null);
+  let falloAlOir = $state<string | null>(null);
+  const vocesDeKokoro = $derived(
+    (vozNeuronal?.voices ?? []).map((v) => ({ id: v.id, nombre: v.name, idioma: v.language }))
+  );
+  // La grabación incluida, hecha con este mismo motor: se oye al instante y antes de descargar.
+  const tocarKokoro = (voz: VozDisponible) =>
+    muestra.tocar(voz.id, async () => `/muestras/${voz.id}.opus`);
+  function oirServicio() {
+    falloAlOir = null;
+    muestra
+      .alternar('servicio', async () => {
+        return rutaDeImagen(await synthesizeSpeech(fraseDeMuestra(idioma()), 1));
+      })
+      .catch((e: unknown) => {
+        falloAlOir = e instanceof Error ? texto('vozNoSuena') : mensajeDeError(e);
+      });
+  }
+
   let cargandoVoz = $state(false);
   let confirmandoModelo = $state<string | null>(null);
   let claveEscrita = $state('');
@@ -64,20 +111,23 @@
   const unDecimal = $derived(new Intl.NumberFormat(idioma(), { maximumFractionDigits: 1 }));
   const megas = (bytes: number) => `${unDecimal.format(bytes / 1024 ** 2)} MB`;
 
-  $effect(() => {
-    if (cadena('voice_provider', 'local') !== 'neural') return;
+  async function preguntar() {
     cargandoVoz = true;
-    void import('$core/ipc/voz')
-      .then(({ neuralVoice }) => neuralVoice(true))
-      .then((vista) => {
-        vozNeuronal = vista;
-      })
-      .catch(() => {
-        vozNeuronal = null;
-      })
-      .finally(() => {
-        cargandoVoz = false;
-      });
+    try {
+      const { neuralVoice } = await import('$core/ipc/voz');
+      vozNeuronal = await neuralVoice();
+    } catch {
+      vozNeuronal = null;
+    } finally {
+      cargandoVoz = false;
+    }
+  }
+
+  $effect(() => {
+    // Al acabar una descarga se vuelve a preguntar: ya está instalada y medida.
+    void avanceDeModelo?.modelId;
+    if (origen !== 'neural') return;
+    void preguntar();
   });
 
   const vozEnClaroPorLaRed = $derived.by(() => {
@@ -107,33 +157,101 @@
   <h3 class="nb-subtitulo">{texto('vozOrigen')}</h3>
   <p class="nb-ayuda">{texto('vozOrigenAyuda')}</p>
   <div class="nb-topes" role="radiogroup" aria-label={texto('vozOrigen')}>
-    {#each ORIGENES_DE_VOZ as origen (origen)}
+    {#each ORIGENES_DE_VOZ as cual (cual)}
       <button
         type="button"
         role="radio"
         class="nb-tope"
-        aria-checked={cadena('voice_provider', 'local') === origen}
-        onclick={() => alCambiar('voice_provider', origen)}
+        aria-checked={origen === cual}
+        onclick={() => alCambiar('voice_provider', cual)}
       >
-        {texto(`vozOrigen-${origen}`)}
+        {texto(`vozOrigen-${cual}`)}
       </button>
     {/each}
   </div>
+  <p class="nb-ayuda" role="status">{texto(`vozOrigenAyuda-${origen}`)}</p>
 
-  {#if cadena('voice_provider', 'local') === 'neural' && cargandoVoz && !vozNeuronal}
+  {#if origen === 'announcer' || origen === 'neural'}
+    <AvisosDeDescarga
+      pide={modeloPideAutorizar}
+      fallo={falloDeModelo}
+      {queSale}
+      {texto}
+      alAutorizar={alAutorizarModelo}
+    />
+  {/if}
+
+  {#if origen === 'local'}
+    {#await import('./VozDeEsteSistema.svelte') then { default: VozDeEsteSistema }}
+      <VozDeEsteSistema
+        elegida={cadena('voice_name', '')}
+        {muestra}
+        {texto}
+        alElegir={(id) => void alCambiar('voice_name', id)}
+      />
+    {/await}
+  {/if}
+
+  {#if origen === 'announcer'}
+    {#await import('./LocutoresDeVoz.svelte') then { default: LocutoresDeVoz }}
+      <LocutoresDeVoz
+        {texto}
+        estilo={cadena('announcer_style', '')}
+        elegidos={cadena('announcer_voices', '')}
+        avance={avanceDeModelo}
+        {muestra}
+        {alCambiar}
+        alDescargar={alDescargarModelo}
+        alCancelar={alCancelarModelo}
+        alQuitar={alQuitarModelo}
+      />
+    {/await}
+  {/if}
+
+  {#if origen === 'neural' && cargandoVoz && !vozNeuronal}
     <p class="nb-ayuda" role="status">
       <Spinner etiqueta={texto('vozCargando')} enLinea />
       {texto('vozCargando')}
     </p>
   {/if}
 
-  {#if cadena('voice_provider', 'local') === 'neural' && vozNeuronal}
+  {#if origen === 'neural' && vozNeuronal}
     {@const voz = vozNeuronal}
     <article class="nb-modelo" aria-labelledby="nb-voz-neuronal">
       <header class="nb-modelo-cabecera">
         <h3 id="nb-voz-neuronal" class="nb-modelo-nombre">{voz.name}</h3>
         <span class="nb-ayuda">{voz.author}</span>
       </header>
+
+      {#if voz.installed}
+        {#if voz.ready}
+          <p class="nb-ayuda" role="status">{texto('vozListaParaNarrar')}</p>
+        {:else}
+          <p class="nb-ayuda" role="status">
+            {texto(`vozMotivo-${voz.reason ?? 'NO_SE_CARGA'}`)}
+          </p>
+        {/if}
+      {/if}
+      <VocesParaElegir
+        voces={vocesDeKokoro}
+        elegida={cadena('voice_name', '')}
+        {muestra}
+        tocar={tocarKokoro}
+        {texto}
+        alElegir={(id) => void alCambiar('voice_name', id)}
+      />
+      {#if voz.installed}
+        <h4 class="nb-subtitulo">{texto('velocidadEnEsteEquipo')}</h4>
+        <p class="nb-ayuda">{texto('velocidadNoSuena')}</p>
+        <PruebaDeVelocidad
+          id={voz.id}
+          nombre={voz.name}
+          prueba={voz.speed}
+          lectura={(valor) => `${voz.name}: ${lecturaDeVoz(valor, texto, idioma())}`}
+          {texto}
+          alMedir={() => void preguntar()}
+        />
+      {/if}
 
       <dl class="nb-modelo-datos">
         <div>
@@ -148,27 +266,9 @@
           <dt>{texto('modeloMemoria')}</dt>
           <dd>{megas(voz.memoryBytes)}</dd>
         </div>
-        <div>
-          <dt>{texto('vozVoces')}</dt>
-          <dd>{voz.voices.map((v) => v.name).join(', ')}</dd>
-        </div>
       </dl>
 
-      {#if voz.factor !== null}
-        <p class="nb-ayuda" role="status">
-          {texto('vozFactor')}
-          {unDecimal.format(voz.factor)}
-        </p>
-      {/if}
-
       {#if voz.installed}
-        {#if voz.ready}
-          <p class="nb-ayuda" role="status">{texto('vozListaParaNarrar')}</p>
-        {:else}
-          <p class="nb-ayuda" role="status">
-            {texto(`vozMotivo-${voz.reason ?? 'NO_SE_CARGA'}`)}
-          </p>
-        {/if}
         <div class="nb-acciones-diagnostico">
           <Button onclick={() => alQuitarModelo?.(voz.id)}>
             {texto('modeloQuitar')}
@@ -219,7 +319,7 @@
     </article>
   {/if}
 
-  {#if cadena('voice_provider', 'local') === 'remote'}
+  {#if origen === 'remote'}
     <Field etiqueta={texto('vozServidor')}>
       {#snippet children({ id })}
         <input
@@ -278,6 +378,23 @@
       {/snippet}
     </Field>
     <p class="nb-ayuda">{texto('vozNombreAyuda')}</p>
+
+    {#if vozAutorizada}
+      {#if falloAlOir}<p class="nb-fallo" role="alert">{falloAlOir}</p>{/if}
+      <div class="nb-fila">
+        <span class="nb-fila-texto">
+          {texto('vozProbarServicio')}
+          <span class="nb-ayuda">{texto('vozProbarServicioAyuda')}</span>
+        </span>
+        <BotonOir
+          id="servicio"
+          nombre={cadena('speech_voice', '') || texto('vozOrigen-remote')}
+          {muestra}
+          {texto}
+          onclick={oirServicio}
+        />
+      </div>
+    {/if}
 
     {#if cadena('speech_host', '').trim().length > 0 && !vozAutorizada}
       <div class="nb-fila">

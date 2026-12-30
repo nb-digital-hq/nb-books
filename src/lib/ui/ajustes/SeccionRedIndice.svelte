@@ -3,7 +3,7 @@
   Secciones de Red y Búsqueda / Índice de Ajustes.
 -->
 <script lang="ts">
-  import type { IndexingReport, NetworkReport, SettingValue } from '$lib/bindings';
+  import type { DerivedStorage, IndexingReport, NetworkReport, SettingValue } from '$lib/bindings';
   import { idioma } from '$lib/i18n';
 
   import Button from '../Button.svelte';
@@ -85,6 +85,9 @@
   const cifra = $derived(new Intl.NumberFormat(idioma()));
   const unDecimal = $derived(new Intl.NumberFormat(idioma(), { maximumFractionDigits: 1 }));
   const gigas = (bytes: number) => `${unDecimal.format(bytes / 1024 ** 3)} GB`;
+  /** Lo que puede ocupar lo derivado con ese porcentaje: nunca menos que el piso. */
+  const topeDe = (s: DerivedStorage, porCiento: number) =>
+    Math.max((s.documentsBytes * porCiento) / 100, s.floorBytes);
 </script>
 
 {#if seccion === 'red' || seccion === 'permisos'}
@@ -99,18 +102,6 @@
           etiqueta={texto('sinRed')}
           activo={bandera('offline_mode')}
           alCambiar={(v) => alCambiar('offline_mode', v)}
-        />
-      </div>
-
-      <div class="nb-fila">
-        <span class="nb-fila-texto">
-          {texto('fotosAutores')}
-          <span class="nb-ayuda">{texto('fotosAutoresAyuda')}</span>
-        </span>
-        <Switch
-          etiqueta={texto('fotosAutores')}
-          activo={bandera('author_photos')}
-          alCambiar={(v) => alCambiar('author_photos', v)}
         />
       </div>
 
@@ -132,7 +123,6 @@
       <p class="nb-ayuda">{texto('traductorAyuda')}</p>
     {/if}
     {#if seccion === 'permisos'}
-      <h3 class="nb-subtitulo">{texto('permisosRapidos')}</h3>
       <p class="nb-ayuda">{texto('permisosRapidosAyuda')}</p>
       {#if alAutorizarFuncion}
         {@const tieneProp = (p: string) => (red?.consents ?? []).some((c) => c.purpose === p)}
@@ -213,7 +203,9 @@
           {texto('indiceSinSitioDe')}
           <strong>{gigas(indice.storage.documentsBytes)}</strong>.
           {texto('indiceSinSitioTope')}
-          {indice.storage.budgetPercent} %. {texto('indiceSinSitioAbiertos')}
+          {gigas(topeDe(indice.storage, indice.storage.budgetPercent))}. {texto(
+            'indiceSinSitioAbiertos'
+          )}
         </p>
       </div>
     {/if}
@@ -239,7 +231,7 @@
               {#if indice?.storage && indice.storage.documentsBytes > 0}
                 <span class="nb-tope-detalle">
                   {texto('indiceHasta')}
-                  {gigas((indice.storage.documentsBytes * tope) / 100)}
+                  {gigas(topeDe(indice.storage, tope))}
                 </span>
               {/if}
             </button>

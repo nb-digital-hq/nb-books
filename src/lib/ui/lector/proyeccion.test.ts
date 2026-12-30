@@ -141,6 +141,30 @@ describe('una marca no se pinta sin comprobar que el sitio es el suyo', () => {
     expect(sinColocar).toEqual(['a']);
   });
 
+  it('en una página, la cita se busca por su texto y por lo que la precede', () => {
+    // Un PDF solo dice la página. «mar» está tres veces, y la elegida era la segunda.
+    const pagina = normalizar([
+      t('Un mar en calma.'),
+      FIN,
+      t('Otro ma', 1),
+      t('r revuelto. El mar.', 2)
+    ]);
+    const { marcas } = colocar(pagina, [
+      { id: 'a', clase: 'highlight', inicio: null, cita: 'mar', antes: 'calma. Otro ' }
+    ]);
+    expect(marcas).toEqual([{ id: 'a', clase: 'highlight', inicio: 22, fin: 25 }]);
+  });
+
+  it('en una página, los espacios que separan los trozos no estorban, y lo que no está se dice', () => {
+    const pagina = normalizar([t('El informe'), FIN, t('anual', 1), FIN, t('resume los datos', 2)]);
+    const { marcas, sinColocar } = colocar(pagina, [
+      { id: 'a', clase: 'highlight', inicio: null, cita: 'informe anualresume' },
+      { id: 'b', clase: 'highlight', inicio: null, cita: 'otra cosa' }
+    ]);
+    expect(marcas).toEqual([{ id: 'a', clase: 'highlight', inicio: 3, fin: 23 }]);
+    expect(sinColocar).toEqual(['b']);
+  });
+
   it('lo que no se coloca no se descarta: sale en su propia lista', () => {
     const { marcas, sinColocar } = colocar(proyectado, [
       { id: 'buena', clase: 'highlight', inicio: 0, cita: 'El' },

@@ -1,16 +1,16 @@
 [workspace]
-members = ["crates/nb-protocol", "crates/nb-capability"]
+members = ["crates/nb-protocol", "crates/nb-capability", "crates/nb-backup", "crates/nb-distribution", "crates/nb-models", "crates/nb-mesh", "crates/nb-continuity", "crates/nb-suite"]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.98"
 publish = false
 license = "Apache-2.0"
 
 [workspace.dependencies]
-nb-protocol = { version = "=1.0.0", path = "crates/nb-protocol" }
+nb-protocol = { version = "=1.1.0", path = "crates/nb-protocol" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -25,7 +25,7 @@ interprocess = { version = "2.4.8", features = ["tokio"] }
 windows-token = "0.2.1"
 widestring = "1.2.1"
 windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_Foundation"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.42", features = ["bundled"] }
 tempfile = "3.27.0"
 
 [workspace.lints.rust]

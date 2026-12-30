@@ -66,6 +66,10 @@
     /** Una colección, por su identificador: el "ver todo" de su fila. */
     alAbrirColeccion?: (id: string) => void;
     alImportar?: () => void;
+    /** Lleva a «Tu lectura», con el historial y sus gráficas. */
+    alVerHistorial?: () => void;
+    /** El nombre del perfil, para el saludo. Vacío saluda sin nombre. */
+    nombre?: string;
     etiquetas?: Readonly<Record<string, string>>;
   }
 
@@ -84,6 +88,8 @@
     alAbrirMateria,
     alAbrirColeccion,
     alImportar,
+    alVerHistorial,
+    nombre = '',
     etiquetas
   }: Props = $props();
 
@@ -96,6 +102,28 @@
   const id = $props.id();
 
   const bibliotecaVacia = $derived(novedades.total === 0);
+
+  /*
+   * El saludo según la hora y la fecha de hoy en el idioma de la interfaz. Se
+   * calcula al montar: Inicio se vuelve a montar cada vez que se entra, así que
+   * no hace falta un reloj vivo para que cambie de «buenos días» a «buenas tardes».
+   */
+  const ahora = new Date();
+  const saludo = $derived.by(() => {
+    const h = ahora.getHours();
+    const base = h < 5 || h >= 19 ? t.saludoNoche : h < 12 ? t.saludoManana : t.saludoTarde;
+    const limpio = nombre.trim();
+    return limpio
+      ? (t.saludoConNombre ?? '{saludo}, {nombre}')
+          .replace('{saludo}', base ?? '')
+          .replace('{nombre}', limpio)
+      : (base ?? '');
+  });
+  const fechaDeHoy = $derived(
+    new Intl.DateTimeFormat(idioma(), { weekday: 'long', day: 'numeric', month: 'long' }).format(
+      ahora
+    )
+  );
   /** El que se retoma es el más avanzado en el tiempo, no uno cualquiera. */
   const retomar = $derived(enCurso.items[0] ?? null);
   const otrosEnCurso = $derived(enCurso.items.slice(1));
@@ -219,7 +247,12 @@
 {/snippet}
 
 <div class="nb-inicio" aria-label={texto('region')}>
-  <header class="nb-inicio-cabecera"><h1>{texto('region')}</h1></header>
+  <header class="nb-inicio-cabecera">
+    <!-- El destino ya lo dice la navegación: aquí se saluda. El nombre de la
+         vista queda para los lectores de pantalla. -->
+    <h1><span class="nb-solo-lectores">{texto('region')}: </span>{saludo}</h1>
+    <p class="nb-inicio-fecha">{fechaDeHoy}</p>
+  </header>
   {#if bibliotecaVacia}
     <EmptyState icono="biblioteca" mensaje={texto('vacio')}>
       {#snippet accion()}
@@ -298,8 +331,10 @@
           </div>
         </section>
         {#if lectura}
-          <section class="nb-resumen-lectura" aria-label={texto('minutosHoy')}>
-            <span class="nb-etiqueta"><Icon nombre="lector" tamano={18} />{texto('leido')}</span>
+          <section class="nb-resumen-lectura" aria-labelledby={`${id}-resumen`}>
+            <span class="nb-etiqueta" id={`${id}-resumen`}
+              ><Icon nombre="progreso" tamano={18} />{texto('tuLectura')}</span
+            >
             <dl class="nb-resumen-cifras">
               <div>
                 <dt>{texto('minutosHoy')}</dt>
@@ -314,8 +349,8 @@
                 <dd>{cifra.format(lectura.streakDays)}</dd>
               </div>
             </dl>
-            <button class="nb-accion" type="button" onclick={() => alVerEmpezados?.()}
-              ><Icon nombre="biblioteca" tamano={18} />{texto('seguirLeyendo')}</button
+            <button class="nb-accion" type="button" onclick={() => alVerHistorial?.()}
+              ><Icon nombre="progreso" tamano={18} />{texto('verHistorial')}</button
             >
           </section>
         {/if}
@@ -360,7 +395,16 @@
           {/snippet}
         </Fila>
       {:else if retomar === null}
-        <p class="nb-nota">{texto('sinEmpezar')}</p>
+        <div class="nb-sin-empezar">
+          <span class="nb-sin-empezar-icono" aria-hidden="true"
+            ><Icon nombre="lector" tamano={22} /></span
+          >
+          <p class="nb-nota">{texto('sinEmpezar')}</p>
+          <button class="nb-accion" type="button" onclick={() => alIrABiblioteca?.()}>
+            <Icon nombre="biblioteca" tamano={18} />
+            {texto('irABiblioteca')}
+          </button>
+        </div>
       {/if}
 
       {#each pintadas as fila, lugar (fila.id)}
@@ -450,9 +494,57 @@
 <style>
   .nb-inicio-cabecera h1 {
     margin: var(--nb-space-2) 0 0;
-    font-size: var(--nb-text-xl);
-    font-weight: 600;
-    line-height: 1.2;
+    font-size: var(--nb-text-2xl);
+    font-weight: 700;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .nb-inicio-fecha {
+    margin: var(--nb-space-1) 0 0;
+    color: var(--m3c-on-surface-variant);
+    font-size: var(--nb-text-sm);
+  }
+
+  .nb-inicio-fecha::first-letter {
+    text-transform: uppercase;
+  }
+
+  .nb-solo-lectores {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .nb-sin-empezar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--nb-space-4);
+    padding: var(--nb-space-5);
+    border: var(--nb-borde-tarjeta);
+    border-radius: var(--nb-radio-tarjeta);
+    background: var(--m3c-surface-container-low);
+    box-shadow: var(--nb-sombra-tarjeta);
+  }
+
+  .nb-sin-empezar .nb-nota {
+    flex: 1 1 14rem;
+    font-size: var(--nb-text-md);
+    color: var(--m3c-on-surface);
+  }
+
+  .nb-sin-empezar-icono {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--nb-radius-full);
+    background: var(--m3c-secondary-container);
+    color: var(--m3c-on-secondary-container);
   }
 
   .nb-inicio-destacados {
@@ -485,21 +577,27 @@
     margin: 0;
   }
 
+  /* La cifra arriba y lo que mide debajo: se lee el número primero. */
+  .nb-resumen-cifras div {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
   .nb-resumen-cifras dt {
     color: var(--m3c-on-surface-variant);
     font-size: var(--nb-text-sm);
   }
 
   .nb-resumen-cifras dd {
-    margin: var(--nb-space-1) 0 0;
+    margin: 0 0 var(--nb-space-1);
     color: var(--m3c-on-surface);
     font-size: var(--nb-text-2xl);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
-  :global([data-clase='compacto']) .nb-inicio-destacados,
-  :global([data-clase='medio']) .nb-inicio-destacados {
+  :global([data-ancho='compacto']) .nb-inicio-destacados,
+  :global([data-ancho='medio']) .nb-inicio-destacados {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -525,6 +623,11 @@
     box-shadow: var(--nb-sombra-tarjeta);
     padding: var(--nb-space-5);
     overflow: hidden;
+    /*
+     * Con el alto estirado por la fila, WebKit conserva el de antes al cambiar el
+     * ancho de la ventana, y la portada se cortaba por abajo.
+     */
+    align-self: start;
   }
 
   .nb-marquesina::before {
@@ -805,7 +908,6 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    min-height: 2lh;
     font-size: var(--nb-text-sm);
     font-weight: 600;
     transition: color var(--nb-motion-fast) var(--nb-easing);

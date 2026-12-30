@@ -1,0 +1,40 @@
+[package]
+name = "nb-continuity"
+description = "Continuidad entre dispositivos de NB Hub: mensajes, archivos, comandos e inyección de entrada"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Control remoto de ratón y teclado. Sin esta característica la app compila y responde
+# INPUT_UNAVAILABLE: el módulo es removible sin romper a quien lo incluye.
+entrada = ["dep:tokio", "dep:ashpd", "dep:evdev", "dep:enigo"]
+
+[dependencies]
+nb-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+base64 = "=0.22.1"
+tokio = { workspace = true, optional = true, features = ["rt", "sync", "time", "process"] }
+
+# Wayland: portal RemoteDesktop (MIT); uinput: evdev (Apache-2.0 OR MIT); X11: enigo/x11rb (MIT).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "=0.14.3", default-features = false, features = ["tokio", "remote_desktop", "screencast"], optional = true }
+evdev = { version = "=0.13.2", optional = true }
+enigo = { version = "=0.6.1", optional = true }
+
+# Windows (SendInput) y macOS (CGEvent + Accesibilidad) a través de enigo (MIT).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+enigo = { version = "=0.6.1", optional = true, default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

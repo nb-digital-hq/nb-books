@@ -13,7 +13,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-
+import { indiceLimpio } from '$core/titulos';
 import type {
   AiModels,
   AiProbe,
@@ -24,15 +24,17 @@ import type {
   Annotation,
   AnnotationCounts,
   AnnotationKind,
-  AuthorPhoto,
+  AuthorOverview,
   AuthorPhotosLookup,
   AvailabilityReport,
   BatchRemoval,
   Board,
   BoardColumn,
   BoardLimits,
+  BookLength,
   BrowsePage,
   BrowseQuery,
+  Challenge,
   CollectionSummary,
   ComponentStatus,
   Concept,
@@ -44,6 +46,7 @@ import type {
   EditionDetails,
   EnrichReport,
   HealthReport,
+  HistorialDeLectura,
   HomeRow,
   ImportDuplicate,
   ImportRejection,
@@ -63,6 +66,7 @@ import type {
   NewStudyCard,
   Note,
   OutlineEntry,
+  OwnStudyCard,
   PageSize,
   RecoveryReport,
   Rendered,
@@ -80,11 +84,11 @@ import type {
   ShelfQuery,
   StudyAvailability,
   StudyCard,
-  StudyCardCounts,
   StudyCardEdit,
   StudyCounts,
   StudyFunction,
   StudyGeneration,
+  StudyProgress,
   StudyScope,
   StudyScopeEstimate,
   TextLayer,
@@ -167,7 +171,6 @@ export type {
   Setting,
   SettingValue,
   SkipReason,
-  StudyCardCounts,
   SuggestionStatus,
   SynchronizedAudio,
   SystemVoice,
@@ -313,8 +316,10 @@ export function updateSetting(key: string, value: SettingValue): Promise<Setting
  * Abrir dos veces el mismo documento devuelve la misma sesión, con la posición
  * donde estaba.
  */
-export function openDocument(fileId: string): Promise<SessionInfo> {
-  return call<SessionInfo>('open_document', { fileId });
+export async function openDocument(fileId: string): Promise<SessionInfo> {
+  const sesion = await call<SessionInfo>('open_document', { fileId });
+  const entries = indiceLimpio(sesion.navigation.entries);
+  return { ...sesion, navigation: { ...sesion.navigation, entries } };
 }
 
 /**
@@ -405,9 +410,16 @@ export function textLayer(fileId: string, locator?: Locator): Promise<TextLayer>
  * La cita **se busca en el documento**: este lado no puede fabricar un ancla,
  * porque una anotación con una cita que no está en el libro no se podría
  * reanclar nunca. Si la cita no aparece, no hay anotación.
+ *
+ * `before` es lo que va justo antes de lo seleccionado: sin él, una palabra que se
+ * repite en la página se ancla a la aparición más cercana a donde empieza.
  */
-export function locatorForSelection(fileId: string, quote: string): Promise<Locator> {
-  return call<Locator>('locator_for_selection', { fileId, quote });
+export function locatorForSelection(
+  fileId: string,
+  quote: string,
+  before: string | null = null
+): Promise<Locator> {
+  return call<Locator>('locator_for_selection', { fileId, quote, before });
 }
 
 /** Clase de entidad servida por el protocolo nativo `portada://`. */
@@ -980,6 +992,14 @@ export function discardPendingImport(runId: string): Promise<void> {
 }
 
 /**
+ * El historial de «Tu lectura»: el último mes día a día, a qué horas y qué días
+ * se lee, y los libros y autores con más tiempo.
+ */
+export function readingHistory(): Promise<HistorialDeLectura> {
+  return call<HistorialDeLectura>('reading_history');
+}
+
+/**
  * Lo que Inicio muestra sobre la lectura: minutos, racha y cuántos hay en curso.
  *
  * Sale de datos que ya existen. La racha es un dato, no una obligación: ADR-013
@@ -1075,6 +1095,23 @@ export function libraryShelves(query: ShelfQuery): Promise<ShelfPage> {
 }
 
 /**
+ * La página de un autor: cuántos libros suyos hay y cuántos se han leído, y sus
+ * series y colecciones por separado. Sus libros se piden con `libraryBrowse` y
+ * el filtro de autor, que pagina y ordena.
+ */
+export function libraryAuthor(name: string): Promise<AuthorOverview> {
+  return call<AuthorOverview>('library_author', { name });
+}
+
+/**
+ * Lo largos que son los libros de una página, para el grosor de sus lomos en el
+ * librero. El que no tiene texto indexado no vuelve.
+ */
+export function libraryLengths(editionIds: string[]): Promise<BookLength[]> {
+  return call<BookLength[]>('library_lengths', { editionIds });
+}
+
+/**
  * Consulta la selección en los proveedores instalados.
  *
  * # Por qué viaja también dónde se estaba leyendo
@@ -1130,6 +1167,18 @@ export async function elegirCarpetaDeCopia(titulo: string): Promise<string | nul
     directory: true,
     multiple: false,
     title: titulo
+  });
+  if (elegido === null) return null;
+  return Array.isArray(elegido) ? (elegido[0] ?? null) : elegido;
+}
+
+/** Pide una copia cifrada `.nbbackup` para restaurarla. Devuelve `null` si se cancela. */
+export async function elegirCopiaCifrada(titulo: string): Promise<string | null> {
+  const elegido = await open({
+    directory: false,
+    multiple: false,
+    title: titulo,
+    filters: [{ name: 'NB Backup', extensions: ['nbbackup'] }]
   });
   if (elegido === null) return null;
   return Array.isArray(elegido) ? (elegido[0] ?? null) : elegido;
@@ -1414,14 +1463,24 @@ export function studyCards(
   return call<StudyCard[]>('study_cards', { editionId, dueOnly, limit, offset });
 }
 
+/** Guarda una tarjeta o una pregunta escrita a mano. */
+export function createStudyCard(card: OwnStudyCard): Promise<StudyCard> {
+  return call<StudyCard>('create_study_card', { card });
+}
+
+/** Una tanda de retos con lo marcado y consultado. La misma semilla da la misma. */
+export function studyChallenges(seed: number, limit: number): Promise<Challenge[]> {
+  return call<Challenge[]>('study_challenges', { seed, limit });
+}
+
+/** Los repasos de las últimas semanas y lo que toca en esta. */
+export function studyProgress(): Promise<StudyProgress> {
+  return call<StudyProgress>('study_progress');
+}
+
 /** Registra el repaso de una tarjeta o pregunta recalculando su intervalo y próxima fecha. */
 export function reviewStudyCard(id: string, rating: ReviewRating): Promise<StudyCard> {
   return call<StudyCard>('review_study_card', { id, rating });
-}
-
-/** Cantidad total de tarjetas y cuántas tocan hoy para repasar. */
-export function studyCardCounts(editionId: string | null = null): Promise<StudyCardCounts> {
-  return call<StudyCardCounts>('study_card_counts', { editionId });
 }
 
 export function editStudyCard(id: string, edit: StudyCardEdit): Promise<void> {

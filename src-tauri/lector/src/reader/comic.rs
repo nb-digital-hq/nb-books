@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use super::locator::{Locations, Locator};
+use super::locator::{avance_de_pagina, Locations, Locator};
 use super::provider::{
     DocumentProvider, NativePosition, Navigation, NavigationEntry, PageSize, Precision,
     ProviderFactory, ReaderCapabilities, Rendered, Resolution,
@@ -221,7 +221,7 @@ impl DocumentProvider for ComicDocument {
             Locations {
                 fragments: vec![format!("page={pagina}")],
                 progression: Some(0.0),
-                total_progression: Some(f64::from(pagina - 1) / f64::from(self.page_count())),
+                total_progression: Some(avance_de_pagina(pagina, self.page_count())),
                 position: Some(u32::from(pagina)),
             },
             // Sin texto no hay cita, y sin cita no hay segundo escalón. Es lo que

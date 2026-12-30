@@ -9,6 +9,8 @@
   import { NbError, onDomainEvent } from '$core/ipc';
   import {
     mobileDevices,
+    mobileFirewall,
+    mobileFirewallAllow,
     mobilePair,
     mobileReleaseControl,
     mobileRevoke,
@@ -17,7 +19,12 @@
   } from '$core/ipc/movil';
   import { idioma } from '$lib/i18n';
   import { TEXTOS_DE_AJUSTES } from '$lib/i18n/locales/ajustes';
-  import type { MobileDevice, MobilePairing, MobileServerState } from '$lib/bindings';
+  import type {
+    FirewallStatus,
+    MobileDevice,
+    MobilePairing,
+    MobileServerState
+  } from '$lib/bindings';
   import Button from '../Button.svelte';
   import Dialogo from '../Dialogo.svelte';
   import Icon from '../Icon.svelte';
@@ -44,6 +51,28 @@
   let antes = new Set<string>();
   let aviso = $state<string | null>(null);
   let ocupado = $state(false);
+  /** Lo que dice el cortafuegos del sistema; solo se mira con el servidor encendido. */
+  let cortafuegos = $state<FirewallStatus | null>(null);
+  let pidiendoCortafuegos = $state(false);
+  const bloqueado = $derived(servidor.activo && cortafuegos?.telefono === 'bloqueado');
+
+  async function comprobarCortafuegos() {
+    if (!servidor.activo) {
+      cortafuegos = null;
+      return;
+    }
+    cortafuegos = await mobileFirewall().catch(() => cortafuegos);
+  }
+
+  async function permitirCortafuegos() {
+    if (pidiendoCortafuegos) return;
+    pidiendoCortafuegos = true;
+    try {
+      cortafuegos = await mobileFirewallAllow().catch(() => cortafuegos);
+    } finally {
+      pidiendoCortafuegos = false;
+    }
+  }
 
   const fecha = $derived(
     new Intl.DateTimeFormat(idioma(), { dateStyle: 'medium', timeStyle: 'short' })
@@ -57,6 +86,7 @@
   async function releer() {
     try {
       [servidor, telefonos] = await Promise.all([mobileState(), mobileDevices()]);
+      void comprobarCortafuegos();
       if (!servidor.activo) emparejar = null;
       if (dialogoAbierto && !emparejado) {
         const nuevo = telefonos.find((x) => !antes.has(x.id));
@@ -109,6 +139,9 @@
     try {
       servidor = await mobileSetEnabled(activo);
       if (!activo) emparejar = null;
+      await comprobarCortafuegos();
+      // Al encender, si está bloqueado y se puede, se pide una vez al sistema.
+      if (bloqueado && cortafuegos?.sePuedePedir) await permitirCortafuegos();
     } catch (error) {
       aviso = explicar(error);
     } finally {
@@ -183,6 +216,23 @@
         alCambiar={(v) => void encender(v)}
       />
     </div>
+
+    {#if bloqueado}
+      <div class="nb-cortafuegos" role="alert">
+        <p class="nb-fallo">{texto('movilCortafuegos')}</p>
+        {#if cortafuegos?.sePuedePedir}
+          <Button
+            variante="contorno"
+            onclick={() => void permitirCortafuegos()}
+            deshabilitado={pidiendoCortafuegos}
+          >
+            {pidiendoCortafuegos
+              ? texto('movilCortafuegosPidiendo')
+              : texto('movilCortafuegosPermitir')}
+          </Button>
+        {/if}
+      </div>
+    {/if}
 
     {#if aviso}
       <p class="nb-fallo" role="alert">{aviso}</p>
@@ -417,6 +467,13 @@
     color: var(--m3c-on-surface-variant);
     font-size: var(--nb-text-sm);
     line-height: 1.45;
+  }
+
+  .nb-cortafuegos {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--nb-space-2);
   }
 
   .nb-fallo {

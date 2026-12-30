@@ -33,7 +33,7 @@ export const es = {
     colecciones: 'Colecciones',
     importarCorto: 'Añadir libros',
     dispositivos: 'Dispositivos',
-    audiolibrosCorto: 'Audiolibros',
+    audiolibrosCorto: 'Preparar audio',
     audiolibros: 'Preparar audiolibros',
     cajonImportarSub: 'Añade documentos o carpetas manteniendo cada archivo en su lugar.',
     cajonDispositivosSub: 'Sincroniza libros, anotaciones y control remoto en tu red local.',
@@ -73,38 +73,11 @@ export const es = {
     lector: 'Lector'
   },
 
-  barraLectura: {
-    region: 'Barra de lectura',
-    volverAlLector: 'Volver al lector',
-    continuarLectura: 'Continuar lectura',
-    dondeEstoy: '¿Dónde estoy? e índice',
-    estudio: 'Abrir estudio',
-    marcadorRapido: 'Guardar marcador',
-    audiolibros: 'Preparador de audiolibros',
-    reproducirVoz: 'Leer en voz alta',
-    pausarVoz: 'Pausar lectura en voz alta',
-    fragmentoAnterior: 'Fragmento anterior',
-    fragmentoSiguiente: 'Fragmento siguiente',
-    velocidadVoz: 'Velocidad de voz',
-    progreso: 'Progreso de la lectura',
-    cerrarLibro: 'Cerrar el libro',
-    salirInmersion: 'Salir de pantalla completa',
-    lenguajeVisual: 'Lenguaje de diseño',
-    lenguajeVisualAyuda: 'Cambia la geometría y elevación sin alterar los colores del tema.',
-    tipografiaInterfaz: 'Tipografía',
-    tipografiaInterfazAyuda: 'Todas las familias viajan dentro de la aplicación.',
-    catalogoTemas: 'Catálogo de 100 Temas',
-    catalogoTemasAyuda: 'Temas propios de NB Books, del resto de la suite y estilos personales.',
-    buscarTema: 'Filtrar temas por nombre',
-    grupoBooks: 'NB Books',
-    grupoSuite: 'Suite NB digital',
-    grupoPersonal: 'Estilos personales'
-  },
-
   destinos: {
     perfil: 'Tu lectura',
     inicio: 'Inicio',
     biblioteca: 'Biblioteca',
+    audiolibros: 'Audiolibros',
     estudio: 'Estudio',
     ajustes: 'Ajustes'
   },
@@ -112,6 +85,7 @@ export const es = {
   paneles: {
     colecciones: 'Colecciones',
     indice: 'Índice',
+    mundo: 'Quién es quién',
     anotaciones: 'Anotaciones',
     consulta: 'Consulta',
     voz: 'Lectura en voz alta',
@@ -128,6 +102,12 @@ export const es = {
 
   inicio: {
     region: 'Inicio',
+    saludoManana: 'Buenos días',
+    saludoTarde: 'Buenas tardes',
+    saludoNoche: 'Buenas noches',
+    saludoConNombre: '{saludo}, {nombre}',
+    tuLectura: 'Tu lectura',
+    verHistorial: 'Ver tu historial',
     retomar: 'Sigue leyendo',
     continuar: 'Continuar',
     detalles: 'Detalles',
@@ -175,6 +155,21 @@ export const es = {
     cuadricula: 'Ver en cuadrícula',
     lista: 'Ver en lista',
     mosaico: 'Ver en mosaico',
+    librero: 'Ver como librero',
+    madera: 'Madera',
+    maderaNogal: 'Nogal',
+    maderaRoble: 'Roble',
+    maderaCerezo: 'Cerezo',
+    maderaPino: 'Pino',
+    maderaEbano: 'Ébano',
+    maderaBlanca: 'Blanca',
+    decoracion: 'Decoración',
+    decoracionMixta: 'Mixta',
+    decoracionPlantas: 'Plantas',
+    decoracionClasica: 'Clásica',
+    decoracionAcogedora: 'Acogedora',
+    decoracionNinguna: 'Ninguna',
+    leido: 'leído',
     cargando: 'Cargando',
     porFecha: 'Añadido',
     porTitulo: 'Título',
@@ -274,24 +269,6 @@ export const es = {
     'formato-application/vnd.comicbook+zip': 'Cómic'
   },
 
-  colecciones: {
-    anadirObras: 'Añadir obras',
-    titulo: 'Colecciones',
-    nueva: 'Nueva colección',
-    nombre: 'Nombre de la colección',
-    crear: 'Crear',
-    cancelar: 'Cancelar',
-    renombrar: 'Cambiar el nombre',
-    guardar: 'Guardar',
-    borrar: 'Borrar',
-    borrarPregunta: '¿Borrar esta colección? Sus libros se quedan en la biblioteca.',
-    vacio: 'Todavía no tienes colecciones. Crea una y añade libros desde su ficha.',
-    repetido: 'Ya tienes una colección con ese nombre.',
-    sinNombre: 'Ponle un nombre.',
-    verToda: 'Ver toda la biblioteca',
-    cargando: 'Cargando'
-  },
-
   teclas: {
     ArrowUp: 'Flecha arriba',
     ArrowDown: 'Flecha abajo',
@@ -323,6 +300,7 @@ export const es = {
     serie: 'Serie',
     anadido: 'Añadido',
     copias: 'Copias',
+    archivoPropio: 'Guardado en NB Books',
     copiasValor: 'en la biblioteca',
     completar: 'Completar desde un catálogo',
     completarAyuda:
@@ -398,27 +376,6 @@ export const es = {
     sinTexto: 'Sin texto'
   },
 
-  libro: {
-    distribucion: 'Distribución de lectura',
-    paginaCentrada: 'Página centrada',
-    anchoCompleto: 'Ancho completo',
-    unidadCaracteres: ' caracteres',
-    familia: 'Tipografía',
-    sistema: 'La del sistema',
-    serif: 'Con remates',
-    'sans-serif': 'Sin remates',
-    cuerpo: 'Cuerpo',
-    interlineado: 'Interlineado',
-    margen: 'Márgenes',
-    ancho: 'Ancho de línea',
-    alineacion: 'Alineación del texto',
-    'alineacion-izquierda': 'A la izquierda',
-    'alineacion-centro': 'Centrado',
-    'alineacion-derecha': 'A la derecha',
-    'alineacion-justificado': 'Justificado',
-    paginado: 'Pasar páginas en lugar de desplazar'
-  },
-
   modo: {
     modos: 'Modos de lectura',
     kit: 'Lectura accesible',
@@ -476,64 +433,6 @@ export const es = {
     lleno: 'El tablero está lleno. Para seguir, crea otro y enlázalo desde una columna.',
     posicion: 'posición',
     en: 'en'
-  },
-  modosDeLectura: {
-    dia: 'Día',
-    sepia: 'Sepia',
-    nocturno: 'Nocturno',
-    altoContraste: 'Alto contraste',
-    papelMonocromo: 'Papel monocromo',
-    papelAtenuado: 'Papel atenuado'
-  },
-
-  consulta: {
-    consultando: 'Consultando',
-    sinResultados: 'No hay resultados para esta consulta.',
-    sinProveedores: 'No hay proveedores de consulta disponibles.',
-    fallo: 'No se pudo consultar.',
-    otraPalabra: 'Otra palabra del párrafo',
-    permitir: 'Permitir esta consulta',
-    irAAjustes: 'Abrir ajustes',
-    seEnvia: 'Se enviará:',
-    seEnviaDesconocido: 'el texto que selecciones',
-    omitidos: 'Se quedaron fuera',
-    'omitido-languageUnsupported': 'No cubre el idioma de este documento.',
-    'omitido-networkDisabled': 'Está puesto el modo sin red, así que no salió nada.',
-    'omitido-networkNotAllowed': 'Falta autorizar este destino.',
-    'omitido-failed': 'No respondió.',
-    'clase-dictionary': 'Definición',
-    'clase-encyclopedia': 'Enciclopedia',
-    'clase-translation': 'Traducción'
-  },
-
-  voz: {
-    controles: 'Lectura en voz alta',
-    leer: 'Leer en voz alta',
-    pausar: 'Pausar',
-    parar: 'Parar',
-    velocidad: 'Velocidad',
-    voz: 'Voz',
-    local: 'La voz es la del sistema y no sale nada de este equipo.',
-    remota:
-      'El texto de cada párrafo sale de este equipo hacia el servicio que configuraste. Se cambia en Ajustes.',
-    vieneDe: 'La narración viene de',
-    loPermitiste: 'Lo autorizaste desde Ajustes.',
-    servicioSinNombre: 'un servicio configurado por ti',
-    pausarReiniciando: 'Pausar',
-    'sin-sintesis':
-      'Este sistema no trae síntesis de voz, así que no se puede leer en voz alta aquí.',
-    'sin-sintetizador':
-      'Falta el sintetizador del sistema. Se instala con el gestor de paquetes: en Arch y derivadas, sudo pacman -S speech-dispatcher espeak-ng; en Debian y Ubuntu, sudo apt install speech-dispatcher espeak-ng; en Fedora, sudo dnf install speech-dispatcher espeak-ng. Después hay que volver a abrir la aplicación.',
-    'sin-voces':
-      'No hay ninguna voz instalada en el sistema. Instala una y vuelve a abrir este panel.',
-    'sin-recursos': 'Este equipo no tiene recursos suficientes para esta voz.',
-    lentaEnVivo:
-      'Este equipo dice cada párrafo más despacio de lo que dura, así que en vivo se cortará',
-    factorMedido: 'factor medido:',
-    lentaRecomendado: 'Lo recomendado aquí es preparar el capítulo antes de escucharlo.',
-    'sin-servicio':
-      'Has elegido una voz de un servicio y todavía no has dicho cuál. Se configura en Ajustes, en Voz.',
-    sinSintesis: 'No se puede leer en voz alta en este sistema.'
   },
 
   estudio: {
@@ -615,32 +514,6 @@ export const es = {
     bienvenida: 'Explora títulos, autores, series, colecciones y pasajes dentro de tus libros.'
   },
 
-  importar: {
-    elegirCarpeta: 'Elegir carpeta',
-    elegirArchivos: 'Elegir documentos',
-    ruta: 'Ruta',
-    ayuda: 'También puedes escribirla, o soltar archivos sobre la ventana.',
-    copiar: 'Copiar a la biblioteca',
-    copiarAyuda: 'Sin copiar, el documento se queda donde está y solo se registra.',
-    importar: 'Añadir libros',
-    trabajando: 'Importando',
-    resultado: 'Resultado',
-    nuevos: 'nuevos',
-    yaEstaban: 'ya estaban',
-    rechazados: 'rechazados',
-    revisados: 'revisados',
-    cancelar: 'Cancelar',
-    enMarcha: 'Importando. Puedes seguir usando la aplicación.',
-    de: 'de',
-    cancelada: 'Importación cancelada.',
-    quedoAMedias:
-      'Quedó una importación a medias. Continuarla no duplica nada: lo que ya entró se reconoce y se salta.',
-    continuar: 'Continuar',
-    descartar: 'Descartar',
-    ultimaImportacion: 'En la última importación',
-    seListanLosPrimeros: 'se listan los primeros'
-  },
-
   ajustes: {
     exportarBoton: 'Exportar la biblioteca',
     guardarDiagnostico: 'Guardar el diagnóstico',
@@ -677,9 +550,12 @@ export const es = {
     subrayadoGuardado: 'Subrayado añadido',
     trazoGuardado: 'Trazo añadido',
     marcadorPuesto: 'Marcador puesto',
+    marcadorYaEstaba: 'Ya tenías un marcador aquí',
     anotacionEditada: 'Anotación actualizada',
     anotacionBorrada: 'Anotación borrada',
     importacionTerminada: 'Importación terminada',
+    telefonoAdelante: '{nombre} va más adelante en este libro: {p} %.',
+    irAhi: 'Ir ahí',
     audioRetirado: 'Audio preparado borrado por usar una voz retirada:',
     importacionAMedias: 'Quedó una importación a medias. Puedes continuarla desde Añadir libros.',
     indiceEncolado: 'Se rehará la búsqueda. Documentos encolados:',

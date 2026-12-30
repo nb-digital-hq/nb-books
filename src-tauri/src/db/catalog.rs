@@ -1069,6 +1069,30 @@ impl Subject {
         })
     }
 
+    /// Las materias que trae una etiqueta. Muchos EPUB las escriben todas en una
+    /// («Novela, Fantástico, Infantil»), y sin separarlas el libro no sale en ninguna.
+    ///
+    /// No toda coma separa: con cifras, puntos, `--` o un trozo que empieza en
+    /// minúscula («Historia, 1939-1945», «Kings and rulers, in literature») es una
+    /// sola. Es la misma regla que `V52__materias_separadas.sql`.
+    #[must_use]
+    pub fn separar(etiqueta: &str) -> Vec<&str> {
+        let entera = etiqueta.trim();
+        if entera.contains(|c: char| c == '.' || c.is_ascii_digit()) || entera.contains("--") {
+            return vec![entera];
+        }
+        let mut partes: Vec<&str> = Vec::new();
+        for parte in entera.split([',', ';']).map(str::trim) {
+            if !parte.is_empty() && !partes.contains(&parte) {
+                partes.push(parte);
+            }
+        }
+        if partes.len() < 2 || partes.iter().any(|p| p.starts_with(char::is_lowercase)) {
+            return vec![entera];
+        }
+        partes
+    }
+
     /// Devuelve la materia, creándola si no existía.
     ///
     /// Es idempotente porque la misma materia llega una y otra vez desde los

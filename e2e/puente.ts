@@ -167,6 +167,7 @@ async function simularModelosYEventos(page: Page) {
       }
       emitir('AiModelProgress', { modelId, done: 100, total: 223_082_311 });
       estado = 'installed';
+      descargadas.add(String(modelId));
       emitir('AiModelFinished', { modelId, outcome: 'installed', host: null, reasonCode: null });
     };
 
@@ -177,6 +178,30 @@ async function simularModelosYEventos(page: Page) {
      */
     const presupuesto = { hilos: 0, memoria: 1024 };
     global.__nbPresupuestoDeIa = presupuesto;
+
+    const medida = (value: number) => ({
+      value,
+      measuredAt: Date.UTC(2026, 11, 28, 15),
+      sameMachine: true
+    });
+    const repetidas = new Map<string, ReturnType<typeof medida>>();
+    const descargadas = new Set<string>();
+    const deSound = ['voz-es-es-1', 'voz-es-mx-2'];
+    const locutor = (id: string, name: string, woman: boolean, language: string) => {
+      const installed = deSound.includes(id) || descargadas.has(id);
+      return {
+        id,
+        name,
+        woman,
+        language,
+        installed,
+        shared: deSound.includes(id),
+        downloadBytes: 63_201_294,
+        licence: 'CC0-1.0',
+        credit: '',
+        speed: repetidas.get(id) ?? (installed ? medida(0.2) : null)
+      };
+    };
 
     global.__nbRespuestasDeModelos = {
       ai_models: () => ({
@@ -213,6 +238,7 @@ async function simularModelosYEventos(page: Page) {
             needsCores: 2,
             slowBuild: false,
             estimatedSeconds: null,
+            speed: null,
             warnings: [],
             suggestedLimitMb: 768 + 26 > presupuesto.memoria ? 1024 : null
           },
@@ -241,6 +267,7 @@ async function simularModelosYEventos(page: Page) {
             needsCores: 4,
             slowBuild: false,
             estimatedSeconds: 120,
+            speed: medida(120),
             warnings: [],
             suggestedLimitMb: 1_920 + 96 > presupuesto.memoria ? 2048 : null
           },
@@ -270,6 +297,7 @@ async function simularModelosYEventos(page: Page) {
             needsCores: 8,
             slowBuild: false,
             estimatedSeconds: 300,
+            speed: medida(300),
             warnings: ['EXCEEDS_MACHINE_MEMORY', 'BELOW_RECOMMENDED', 'CITES_WORSE'],
             suggestedLimitMb: 4_032 + 672 > presupuesto.memoria ? 8192 : null
           }
@@ -296,11 +324,11 @@ async function simularModelosYEventos(page: Page) {
             : (global.__nbVozNeuronal as string) === 'lenta'
               ? 'DEMASIADO_LENTA'
               : 'NO_INSTALADA',
-        factor:
+        speed:
           (global.__nbVozNeuronal as string) === 'instalada'
-            ? 0.42
+            ? medida(0.42)
             : (global.__nbVozNeuronal as string) === 'lenta'
-              ? 1.67
+              ? medida(1.67)
               : null,
         voices: [
           { id: 'ef_dora', name: 'Dora', language: 'es' },
@@ -308,6 +336,25 @@ async function simularModelosYEventos(page: Page) {
           { id: 'em_santa', name: 'Santa', language: 'es' }
         ]
       }),
+      // Los locutores: Martín y Valeria están en la carpeta de NB Sound, y los demás se
+      // descargan por la misma puerta que los modelos.
+      announcers: () => ({
+        supported: true,
+        author: 'rhasspy',
+        host: 'huggingface.co',
+        voices: [
+          locutor('voz-es-es-1', 'Martín', false, 'es-ES'),
+          locutor('voz-es-es-3', 'Lucía', true, 'es-ES'),
+          locutor('voz-es-mx-2', 'Valeria', true, 'es-MX'),
+          locutor('voz-en-us-1', 'Emma', true, 'en-US'),
+          locutor('voz-en-gb-3', 'Oliver', false, 'en-GB'),
+          locutor('voz-pt-br-1', 'Thiago', false, 'pt-BR')
+        ]
+      }),
+      run_speed_test: (args: { id: string }) => {
+        repetidas.set(args.id, medida(0.1));
+        return repetidas.get(args.id);
+      },
       allow_model_host: (args: { host: string }) => {
         permisos.add(args.host);
         return null;
@@ -473,10 +520,49 @@ async function simularEstudioConIa(page: Page) {
         }
         return null;
       },
-      study_card_counts: () => {
-        const ahora = new Date().toISOString();
-        const due = guardadas.filter((t) => (t.dueAt as string) <= ahora).length;
-        return { total: guardadas.length, due };
+      create_study_card: (args: { card: Record<string, unknown> }) => {
+        const tarjeta = {
+          ...args.card,
+          id: `t${guardadas.length}`,
+          title: 'Cien Años de Soledad',
+          fileId: 'f0',
+          sources: args.card.source ? [args.card.source] : [],
+          provider: 'propia',
+          template: 'propia@1',
+          editedAt: null,
+          createdAt: '2026-09-17T10:00:00.000Z',
+          dueAt: '2026-09-17T10:00:00.000Z',
+          intervalDays: 0,
+          easeFactor: 2.5,
+          repetitions: 0,
+          lastReviewedAt: null
+        };
+        guardadas.push(tarjeta);
+        return tarjeta;
+      },
+      study_challenges: () => (window as unknown as Record<string, unknown>).__nbRetos ?? [],
+      study_progress: () => {
+        const ahora = Date.now();
+        const dia = (n: number) => new Date(ahora + n * 86_400_000).toISOString().slice(0, 10);
+        const hechas = guardadas.filter((g) => g.lastReviewedAt).length;
+        const previos = (window as unknown as Record<string, unknown>).__nbRepasos === true;
+        return {
+          days: Array.from({ length: 28 }, (_, i) => {
+            const reviews = i === 27 ? hechas : previos ? [0, 6, 14, 9, 0, 21, 3][i % 7] : 0;
+            return { date: dia(i - 27), reviews, remembered: Math.round((reviews ?? 0) * 0.86) };
+          }),
+          upcoming: Array.from({ length: 7 }, (_, i) => ({
+            date: dia(i),
+            cards: guardadas.filter(
+              (g) =>
+                i === Math.max(0, Math.ceil((Date.parse(g.dueAt as string) - ahora) / 86_400_000))
+            ).length
+          })),
+          fresh: guardadas.length - hechas,
+          learning: hechas,
+          known: 0,
+          due: guardadas.filter((g) => (g.dueAt as string) <= new Date().toISOString()).length
+        };
       },
       edit_study_card: () => null,
       delete_study_card: (args: { id: string }) => {
@@ -618,8 +704,9 @@ async function simularAudioPreparado(page: Page) {
   await page.addInitScript(() => {
     const global = globalThis as Record<string, unknown>;
     const estado = () =>
-      (global.__nbAudio as { capitulo?: boolean; libro?: boolean; falla?: string } | undefined) ??
-      {};
+      (global.__nbAudio as
+        | { capitulo?: boolean; libro?: boolean; falla?: string; sigue?: boolean }
+        | undefined) ?? {};
     const emitir = global.__nbEmitir as (evento: string, payload: unknown) => void;
     const marca = (href: string, desde: number) => ({
       startMs: desde,
@@ -640,6 +727,7 @@ async function simularAudioPreparado(page: Page) {
         editionId: 'e0',
         title: titulo,
         voice: cfg?.voz ?? 'ef_dora',
+        voiceName: 'Dora',
         modelRev: cfg?.modelRev ?? 'rev-1',
         matchesCurrent: cfg?.matchesCurrent ?? true,
         path: '/audio/preparado.wav',
@@ -680,8 +768,89 @@ async function simularAudioPreparado(page: Page) {
           ? preparado(args.scope.kind === 'book' ? 'El libro' : 'El capítulo')
           : null;
       },
-      audio_job: () => null,
+      audio_job: () => global.__nbPreparando ?? null,
       audio_queue: () => [],
+      // La estantería solo tiene algo si la prueba lo pide con `__nbAudiolibro`.
+      audiobooks: () => {
+        if (!global.__nbAudiolibro) return { entries: [], books: [] };
+        return {
+          entries: [
+            {
+              sectionId: 's1',
+              editionId: typeof global.__nbAudiolibro === 'string' ? global.__nbAudiolibro : 'e0',
+              title: 'Cien Años de Soledad',
+              whole: true,
+              voice: 'ef_dora',
+              status: 'ready',
+              durationMs: 3000,
+              positionMs: (global.__nbEscucha as number | undefined) ?? 500,
+              finished: false,
+              listenedAt: '2026-12-28T10:00:00.000Z'
+            }
+          ],
+          books: [
+            {
+              editionId: 'e0',
+              title: 'Cien Años de Soledad',
+              authors: 'Gabriel García Márquez',
+              seriesTitle: null,
+              seriesIndex: null,
+              availability: 'available',
+              progression: 0.2,
+              addedAt: '2026-08-01T10:00:00.000Z',
+              copies: 1,
+              fileId: 'f0',
+              coverPath: null,
+              mediaType: 'application/epub+zip',
+              byteSize: 1000
+            }
+          ]
+        };
+      },
+      audiobook: (args: { sectionId: string }) =>
+        args.sectionId === 's1'
+          ? {
+              ...preparado('Cien Años de Soledad'),
+              sectionId: 's1',
+              whole: true,
+              positionMs: (global.__nbEscucha as number | undefined) ?? 500,
+              lines: 3,
+              chapters: [
+                { title: 'Capítulo uno', startMs: 0, endMs: 1000 },
+                { title: 'Un pie de ilustración. Capítulo II.', startMs: 1000, endMs: 3000 }
+              ]
+            }
+          : null,
+      audiobook_lines: () => [
+        {
+          ordinal: 0,
+          startMs: 0,
+          endMs: 1000,
+          text: 'La primera frase.',
+          paragraph: true,
+          offset: 10
+        },
+        {
+          ordinal: 1,
+          startMs: 1000,
+          endMs: 2000,
+          text: 'La segunda frase.',
+          paragraph: true,
+          offset: 28
+        },
+        {
+          ordinal: 2,
+          startMs: 2000,
+          endMs: 3000,
+          text: 'La tercera frase.',
+          paragraph: false,
+          offset: 46
+        }
+      ],
+      save_listening: (args: { positionMs: number }) => {
+        global.__nbEscucha = args.positionMs;
+        return null;
+      },
       start_audio: () => {
         setTimeout(() => {
           emitir('AudioJobProgress', {
@@ -692,6 +861,18 @@ async function simularAudioPreparado(page: Page) {
             seconds: 20,
             queued: 0
           });
+          // Con `sigue`, la preparación queda en marcha hasta que se cancele.
+          if (estado().sigue) {
+            global.__nbPreparando = {
+              editionId: 'e0',
+              title: 'Pedro Páramo',
+              done: 1,
+              total: 12,
+              remainingMs: null,
+              queued: 0
+            };
+            return;
+          }
           const falla = estado().falla;
           emitir('AudioJobFinished', {
             editionId: 'e0',
@@ -702,7 +883,22 @@ async function simularAudioPreparado(page: Page) {
         return null;
       },
       sample_audio: () => '/audio/muestra.wav',
-      cancel_audio: () => null,
+      cancel_audio: () => {
+        // Tarda: el motor acaba antes la frase en curso.
+        setTimeout(() => {
+          global.__nbPreparando = null;
+          emitir('AudioJobFinished', { editionId: 'e0', outcome: 'cancelled', reasonCode: null });
+        }, 1200);
+        return null;
+      },
+      audio_chapters: () => ({
+        // Los dos primeros comparten archivo, como en muchos EPUB reales.
+        entries: ['Prólogo', 'Capítulo I', 'Capítulo II'].map((title, i) => ({
+          title,
+          locator: marca(`OEBPS/c${Math.max(i, 1)}.xhtml`, 0).locator,
+          children: []
+        }))
+      }),
       forget_audio: () => null,
       start_audio_collection: () => 2,
       start_audio_series: () => 2,
@@ -876,6 +1072,8 @@ export async function montarPuente(
      * de lo que se ve no sirve para juzgarla.
      */
     sinPortadas?: boolean;
+    /** El último libro, con un título que no cabe ni en dos renglones de su lomo. */
+    tituloLargo?: boolean;
     /**
      * Cuántas obras tiene la biblioteca, en lugar de las tres de siempre.
      *
@@ -939,6 +1137,8 @@ export async function montarPuente(
      * el primer capítulo, con un tramo de un segundo por párrafo.
      */
     narrado?: boolean;
+    /** Cuántos capítulos trae el índice, todos con el mismo texto. De partida, uno. */
+    capitulos?: number;
     /**
      * El capítulo entero dentro de una cita, como los diarios de algunas
      * ediciones: un bloque anclable que envuelve a todos los demás.
@@ -1002,6 +1202,8 @@ export async function montarPuente(
     ruta.fulfill({
       status: 200,
       contentType: 'image/png',
+      // Como el protocolo de verdad: la imagen de «Tu año» las dibuja en un lienzo.
+      headers: { 'Access-Control-Allow-Origin': '*' },
       body: portadaDistinta(indice)
     });
   });
@@ -1026,6 +1228,7 @@ export async function montarPuente(
       capitulo,
       omitidos,
       narrado,
+      capitulos,
       envuelto,
       anotacionesExtra,
       runtimeEnEspera,
@@ -1165,6 +1368,9 @@ export async function montarPuente(
       /** Si se autorizó el catálogo de metadatos desde la ficha. */
       let metadatosAutorizados = false;
 
+      /** Cuándo se puso el marcador, si ya se puso. */
+      let marcadorCreado: string | undefined;
+
       /** Lo último que guardó `save_progress`, con lo que se vuelve a abrir. */
       let guardadoEnSesion: typeof locator | null = null;
 
@@ -1233,22 +1439,44 @@ export async function montarPuente(
       /** Dónde cae una cita, según el texto al que pertenezca su ancla. */
       const desplazamientoDeLaCita = (href: string, cita: string): number => {
         if (href === 'OEBPS/c1.xhtml') return Math.max(0, TEXTO_DEL_CAPITULO.indexOf(cita));
-        if (href === '1') return Math.max(0, TEXTO_DE_LA_PAGINA.indexOf(cita));
+        if (href === '/') return Math.max(0, TEXTO_DE_LA_PAGINA.indexOf(cita));
         return 0;
       };
 
       const locatorDelPdf = {
         version: 1,
-        href: '1',
+        // Como lo da el motor: un recurso para todo el documento, y la página en la posición.
+        href: '/',
         mediaType: 'application/pdf',
         title: 'Página 1',
         locations: {
-          fragments: [`#char=${TEXTO_DE_LA_PAGINA.indexOf(CITA_DEL_PDF)}`],
+          fragments: ['page=1'],
           progression: 0,
-          totalProgression: 0
+          totalProgression: 0,
+          position: 1
         },
         text: { highlight: CITA_DEL_PDF }
       };
+
+      /**
+       * Las páginas de un PDF de varias, con `capitulos`. Como las da el motor: todas con
+       * el mismo recurso y distinta posición, que es lo único que las distingue.
+       */
+      const paginasDelPdf = Array.from({ length: pdf ? (capitulos ?? 0) : 0 }, (_, i) => ({
+        title: `Página ${i + 1}`,
+        locator: {
+          ...locatorDelPdf,
+          href: '/',
+          title: `Página ${i + 1}`,
+          locations: {
+            fragments: [`page=${i + 1}`],
+            progression: 0,
+            totalProgression: i / Math.max(1, (capitulos ?? 1) - 1),
+            position: i + 1
+          }
+        },
+        children: []
+      }));
 
       /**
        * El ancla de la que ya no queda rastro en el documento.
@@ -1332,6 +1560,69 @@ export async function montarPuente(
         locations: { fragments: ['#char=113'], progression: 0.6, totalProgression: 0.6 },
         text: { highlight: 'El mundo era tan reciente' }
       };
+
+      // Lo que la persona ha corregido de los nombres: a quién se une cada uno, o nulo
+      // si lo ha quitado.
+      const nombresCorregidos = new Map<string, string | null>();
+
+      function mundoDelLibro(entero: boolean) {
+        const franja = (...donde: number[]) =>
+          Array.from({ length: 48 }, (_, i) => donde.filter((d) => d === i).length);
+        const todos = [
+          {
+            name: 'Aureliano Buendía',
+            mentions: 12,
+            strip: franja(2, 3, 3, 8, 12, 13, 20, 21, 21, 25, 26, 28),
+            first: locator
+          },
+          {
+            name: 'José Arcadio Buendía',
+            mentions: 9,
+            strip: franja(1, 1, 2, 5, 6, 9, 14, 14, 15),
+            first: locator
+          },
+          { name: 'Melquíades', mentions: 6, strip: franja(3, 4, 4, 5, 10, 11), first: locator },
+          { name: 'Macondo', mentions: 3, strip: franja(4, 16, 27), first: enElSegundoParrafo },
+          ...(entero
+            ? [
+                {
+                  name: 'Úrsula Iguarán',
+                  mentions: 3,
+                  strip: franja(35, 40, 44),
+                  first: enElTercerParrafo
+                }
+              ]
+            : [])
+        ];
+        const names = todos
+          .filter((n) => !nombresCorregidos.has(n.name))
+          .map((n) => {
+            const merged = todos.filter((o) => nombresCorregidos.get(o.name) === n.name);
+            return {
+              ...n,
+              mentions: merged.reduce((suma, o) => suma + o.mentions, n.mentions),
+              merged: merged.map((o) => o.name)
+            };
+          });
+        const links = [
+          ['Aureliano Buendía', 'José Arcadio Buendía', 7],
+          ['Aureliano Buendía', 'Macondo', 3],
+          ['José Arcadio Buendía', 'Melquíades', 5],
+          ['Aureliano Buendía', 'Melquíades', 2]
+        ].flatMap(([a, b, together]) => {
+          const [x, y] = [a, b].map((n) => names.findIndex((o) => o.name === n)) as [
+            number,
+            number
+          ];
+          return x < 0 || y < 0 ? [] : [{ a: Math.min(x, y), b: Math.max(x, y), together }];
+        });
+        return {
+          names,
+          links,
+          until: entero ? 1 : 0.6,
+          hidden: todos.filter((n) => nombresCorregidos.get(n.name) === null).map((n) => n.name)
+        };
+      }
 
       let anotaciones = [
         anotacion('a1', 'note', 'Lo importante es el hielo', locator),
@@ -1934,6 +2225,17 @@ export async function montarPuente(
           const espera = Math.max(0, 400 - texto.length * 100);
           return new Promise((resolver) => setTimeout(() => resolver(pagina), espera));
         },
+        library_author: (args) => {
+          const suyas = ediciones.filter((e) => (e.authors ?? '').includes(String(args.name)));
+          return {
+            name: args.name,
+            books: suyas.length,
+            started: suyas.filter(empezada).length,
+            finished: 0,
+            series: [],
+            collections: []
+          };
+        },
         browse_library: (args) => {
           const consulta = args.query as {
             filter?: { kind?: string; value?: string };
@@ -1985,13 +2287,19 @@ export async function montarPuente(
                   documentsBytes: 162_319_958_712,
                   derivedBytes: 32_496_000_000,
                   percentOfDocuments: 20.02,
-                  budgetPercent: 20
+                  budgetPercent: 20,
+                  floorBytes: 2 * 1024 ** 3
                 }
               }
             : null,
         // Como la biblioteca de verdad sana: nada duplicado y nada ausente, y lo
         // empezado que haya. Es el caso en que dos de los cuatro filtros no
         // llevan a ninguna obra y no deben ofrecerse.
+        library_lengths: (args) =>
+          (args.editionIds as string[]).map((editionId, i) => ({
+            editionId,
+            fragments: [320, 90, 1200, 180, 640, 60, 420][i % 7]
+          })),
         library_facets: () => ({
           all: ediciones.length,
           inProgress: ediciones.filter(empezada).length,
@@ -2007,6 +2315,67 @@ export async function montarPuente(
           inProgress: ediciones.filter(empezada).length,
           documents: ediciones.length
         }),
+        // Un historial corto, y un año con de todo: de aquí sale «Tu año».
+        reading_history: () => ({
+          days: Array.from({ length: 30 }, (_, i) => ({
+            date: new Date(Date.UTC(2026, 10, 29 + i)).toISOString().slice(0, 10),
+            minutes: (i * 13) % 50
+          })),
+          byHour: Array.from({ length: 24 }, (_, i) => (i === 22 ? 900 : i * 9)),
+          byWeekday: [120, 90, 60, 150, 80, 200, 240],
+          totalMinutes: 2480,
+          sessions: 96,
+          activeDays: 74,
+          longestStreak: 9,
+          finished: 9,
+          topBooks: [],
+          topAuthors: []
+        }),
+        reading_year: (args) => {
+          const year = (args.year as number | null) ?? 2026;
+          const vacio = year === 2025;
+          const libros = Array.from({ length: 9 }, (_, i) => ({
+            editionId: `e${i}`,
+            title: i === 0 ? 'Cien años de soledad' : `Novela número ${i + 1}`,
+            authors: 'Gabriel García Márquez',
+            hasCover: true,
+            minutes: 600 - i * 40,
+            finishedOn: `${year}-${String(i + 1).padStart(2, '0')}-12`
+          }));
+          return {
+            year,
+            years: [2026, 2025, 2024],
+            days: Array.from({ length: 365 }, (_, i) =>
+              vacio || (i * 7) % 5 < 2 ? 0 : (i * 37) % 95
+            ),
+            months: Array.from({ length: 12 }, (_, i) => (vacio ? 0 : 100 + i * 20)),
+            totalMinutes: vacio ? 0 : 2480,
+            activeDays: vacio ? 0 : 132,
+            books: vacio ? 0 : 14,
+            finished: vacio ? 0 : libros.length,
+            finishedBooks: vacio ? [] : libros,
+            topBooks: vacio ? [] : libros.slice(0, 5),
+            topAuthors: vacio ? [] : [{ name: 'Gabriel García Márquez', minutes: 1260, books: 3 }],
+            bestDay: vacio ? null : { date: `${year}-08-16`, minutes: 214 },
+            bestHour: vacio ? null : 22,
+            bestWeekday: vacio ? null : 6,
+            highlights: vacio ? 0 : 48,
+            notes: vacio ? 0 : 12,
+            words: vacio ? 0 : 31,
+            listened: vacio ? 0 : 2,
+            quote: vacio
+              ? null
+              : {
+                  text:
+                    Number(args.seed) % 2 === 0
+                      ? 'El mundo era tan reciente que muchas cosas carecían de nombre.'
+                      : 'Macondo era entonces una aldea de veinte casas de barro.',
+                  title: 'Cien años de soledad',
+                  authors: 'Gabriel García Márquez'
+                }
+          };
+        },
+        save_year_image: () => null,
         /*
          * Las filas de Inicio, con obras propias y no las de la biblioteca: como en
          * el runtime, ninguna obra se repite entre filas, y cada fila llega al
@@ -2135,13 +2504,27 @@ export async function montarPuente(
             textExtraction: true
           },
           navigation: pdf
-            ? { entries: [{ title: 'Página 1', locator: locatorDelPdf, children: [] }] }
-            : { entries: [{ title: 'Capítulo 1', locator, children: [] }] },
+            ? {
+                entries: capitulos
+                  ? paginasDelPdf
+                  : [{ title: 'Página 1', locator: locatorDelPdf, children: [] }]
+              }
+            : {
+                entries: Array.from({ length: capitulos ?? 1 }, (_, i) => ({
+                  title: `Capítulo ${i + 1}`,
+                  locator: i ? { ...locator, href: `c${i + 1}.xhtml` } : locator,
+                  children: []
+                }))
+              },
           // Se abre donde se guardó, como el runtime: sin esto ninguna prueba podía
           // ver que reabrir un libro no volvía a la posición guardada.
-          locator: pdf ? locatorDelPdf : (guardadoEnSesion ?? locator),
+          locator: pdf
+            ? (paginasDelPdf[0]?.locator ?? locatorDelPdf)
+            : (guardadoEnSesion ?? locator),
           approximate: false,
           language: 'es',
+          authors: 'Lucía Arrabal',
+          hasCover: false,
           fresh: false
         }),
         close_document: () => null,
@@ -2513,16 +2896,20 @@ export async function montarPuente(
           supersedes: null,
           deletedAt: null
         }),
-        create_bookmark: () => ({
-          id: 'a2',
-          editionId: 'e0',
-          kind: 'bookmark',
-          body: null,
-          target: locator,
-          createdAt: '2026-08-28T00:00:00Z',
-          supersedes: null,
-          deletedAt: null
-        }),
+        create_bookmark: () => {
+          marcadorCreado ??= new Date().toISOString();
+          return {
+            id: 'a2',
+            editionId: 'e0',
+            kind: 'bookmark',
+            body: null,
+            target: locator,
+            // Como el motor: el segundo en el mismo sitio devuelve el primero.
+            createdAt: marcadorCreado,
+            supersedes: null,
+            deletedAt: null
+          };
+        },
         save_progress: (args) => {
           if (!pdf) guardadoEnSesion = args.locator as typeof locator;
           // El documento abierto es siempre la primera obra (`open_document`). El
@@ -2541,24 +2928,31 @@ export async function montarPuente(
           };
         },
         flush_progress: () => null,
-        // Los nombres del libro, como los da el runtime: sacados del texto,
-        // con sus sitios en el orden del libro.
-        // Y los sitios de uno, según el índice: el primero del recorrido es otro, para
-        // que un recorrido pueda ver que se usan los del índice al desplegarlo.
-        entity_places: (args) => ({
-          fromIndex: true,
-          places: args.name === 'Macondo' ? [enElTercerParrafo, enElSegundoParrafo] : [locator]
-        }),
-        book_entities: () => ({
-          entities: [
-            {
-              name: 'Macondo',
-              mentions: 3,
-              places: [enElSegundoParrafo]
-            },
-            { name: 'Aureliano Buendía', mentions: 12, places: [locator, enElTercerParrafo] }
-          ]
-        }),
+        // Los nombres del libro, como los da el runtime: hasta donde se ha leído, o
+        // del libro entero, con lo que la persona haya corregido.
+        book_world: (args) => mundoDelLibro(args.whole === true),
+        world_passages: (args) =>
+          args.with
+            ? [{ locator: enElTercerParrafo, text: 'Aureliano Buendía volvió a Macondo.' }]
+            : [
+                {
+                  locator: enElSegundoParrafo,
+                  text: `…y ${String(args.name)} era entonces una aldea…`
+                },
+                { locator: enElTercerParrafo, text: 'Aureliano Buendía volvió a Macondo.' }
+              ],
+        change_book_name: (args) => {
+          const cambio = args.change as { kind: string; into?: string };
+          const nombre = String(args.name);
+          for (const [clave, valor] of nombresCorregidos) {
+            if (cambio.kind === 'reset' && (clave === nombre || valor === nombre)) {
+              nombresCorregidos.delete(clave);
+            }
+          }
+          if (cambio.kind === 'merge') nombresCorregidos.set(nombre, cambio.into ?? null);
+          if (cambio.kind === 'hide') nombresCorregidos.set(nombre, null);
+          return mundoDelLibro(args.whole === true);
+        },
         // La narración del libro, como la da el runtime: el audio ya extraído a la
         // caché y un tramo por `par`, con el Locator del párrafo que lee.
         synchronized_audio: (args) => {
@@ -2636,10 +3030,12 @@ export async function montarPuente(
               annotation: a,
               position: perdida
                 ? null
-                : {
-                    kind: 'fragment',
-                    value: { href: a.target.href, offset: Math.max(0, desplazamiento) }
-                  },
+                : a.target.href === '/'
+                  ? { kind: 'page', value: a.target.locations.position ?? 1 }
+                  : {
+                      kind: 'fragment',
+                      value: { href: a.target.href, offset: Math.max(0, desplazamiento) }
+                    },
               precision: perdida ? null : 'exact',
               relocated: false,
               warn: false,
@@ -2766,6 +3162,7 @@ export async function montarPuente(
         save_annotations: () => null,
         mobile_state: () => ({ activo: false, direccion: null }),
         mobile_devices: () => [],
+        mobile_position: () => null,
         mobile_set_enabled: (args) => ({
           activo: Boolean(args.enabled),
           direccion: args.enabled ? 'http://127.0.0.1:8831' : null
@@ -2849,7 +3246,13 @@ export async function montarPuente(
       };
     },
     {
-      obras: opciones.vacia ? [] : OBRAS,
+      obras: opciones.vacia
+        ? []
+        : OBRAS.map((o, i) =>
+            opciones.tituloLargo && i === OBRAS.length - 1
+              ? { ...o, titulo: `${o.titulo}, con las notas y los prólogos de todas sus ediciones` }
+              : o
+          ),
       cuantas: opciones.vacia ? 0 : (opciones.obras ?? OBRAS.length),
       rechaza: opciones.rechaza ?? [],
       lento: opciones.lento ?? 0,
@@ -2860,6 +3263,7 @@ export async function montarPuente(
       capitulo: opciones.capitulo,
       omitidos: opciones.omitidos,
       narrado: opciones.narrado,
+      capitulos: opciones.capitulos,
       envuelto: opciones.envuelto ?? false,
       anotacionesExtra: opciones.anotacionesExtra,
       runtimeEnEspera: opciones.runtimeEnEspera ?? false,
@@ -2911,3 +3315,18 @@ export async function argumentosDe(page: Page, comando: string): Promise<unknown
     return llamadas.filter((l) => l.comando === buscado).map((l) => l.args);
   }, comando);
 }
+
+/** Con qué se ha llamado al runtime, en orden. */
+export const llamadasA = (page: Page, comando: string) =>
+  page.evaluate(
+    (nombre) =>
+      (
+        (globalThis as Record<string, unknown>).__nbLlamadas as Array<{
+          comando: string;
+          args: Record<string, unknown>;
+        }>
+      )
+        .filter((l) => l.comando === nombre)
+        .map((l) => l.args),
+    comando
+  );

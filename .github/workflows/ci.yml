@@ -123,6 +123,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm pdfium
+      - run: pnpm onnxruntime
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -205,6 +206,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm pdfium
+      - run: pnpm onnxruntime
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

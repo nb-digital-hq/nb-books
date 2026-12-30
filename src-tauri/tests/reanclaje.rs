@@ -565,6 +565,13 @@ fn un_marcador_no_lleva_texto_y_se_lista_aparte() {
     assert_eq!(marcadores.len(), 1);
     assert_eq!(marcadores[0].id, marcador.id);
 
+    // Ponerlo otra vez en el mismo sitio no deja dos; quitado, se puede volver a poner.
+    let otra_vez = annotations::bookmark(&conn, &edicion, &anclaje(&original)).expect("repetido");
+    assert_eq!(otra_vez.id, marcador.id);
+    annotations::delete(&conn, &marcador.id).expect("borrado");
+    let nuevo = annotations::bookmark(&conn, &edicion, &anclaje(&original)).expect("de nuevo");
+    assert_ne!(nuevo.id, marcador.id);
+
     // Y siguen estando en el panel general, que es uno solo.
     assert_eq!(
         annotations::outline(&conn, &original, &edicion)

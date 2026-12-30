@@ -599,6 +599,16 @@ for (const archivo of recorrer(FUENTE)) {
         'consulta de medios por ancho: la clase de ancho la decide src/lib/ui/anchos.ts'
       );
     }
+
+    // Con otro nombre la regla no falla: simplemente no se aplica nunca.
+    for (const c of contenido.matchAll(/\[(?!data-ancho=)[\w-]+=['"]?(?:compacto|medio|amplio)['"]?\]/g)) {
+      informar(
+        archivo,
+        texto,
+        desplazamiento + (c.index ?? 0),
+        `${c[0]} no lo pone nadie: la clase de ancho va en data-ancho`
+      );
+    }
   }
 
   if (extname(archivo) !== '.svelte') continue;

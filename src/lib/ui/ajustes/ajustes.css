@@ -14,7 +14,8 @@
   gap: var(--nb-space-6);
   height: 100%;
   min-height: 0;
-  padding: var(--nb-space-2) var(--nb-space-5) var(--nb-space-6);
+  /* Sin margen abajo: cada columna llega al borde y su aire va dentro, al final. */
+  padding: var(--nb-space-2) var(--nb-space-5) 0;
   box-sizing: border-box;
 }
 
@@ -26,6 +27,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  padding-bottom: var(--nb-space-5);
 }
 
 .nb-ajustes-titulo {
@@ -91,7 +93,17 @@
   padding: 0 0 var(--nb-space-6);
 }
 
-.nb-ajustes-contenido > .nb-seccion {
+/*
+ * Las secciones que comparten página (red y permisos, acerca y diagnóstico)
+ * van en un bloque con ancla para poder traerlas a la vista; el bloque no pinta
+ * nada y sus secciones son tarjetas como las demás.
+ */
+.nb-ajustes-bloque {
+  display: contents;
+}
+
+.nb-ajustes-contenido > .nb-seccion,
+.nb-ajustes-bloque > .nb-seccion {
   padding: var(--nb-space-5);
   border: var(--nb-borde-tarjeta);
   border-radius: var(--nb-radio-tarjeta);
@@ -113,27 +125,27 @@
   line-height: 1.2;
 }
 
-[data-clase='compacto'] .nb-ajustes,
-[data-clase='medio'] .nb-ajustes {
+/*
+ * En la ventana mínima no cabe un índice al lado: las secciones van encima, en los renglones
+ * que hagan falta. Todas a la vista y sin desplazarse a lo ancho.
+ */
+[data-ancho='compacto'] .nb-ajustes {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--nb-space-4);
 }
 
-[data-clase='compacto'] .nb-ajustes-nav,
-[data-clase='medio'] .nb-ajustes-nav {
-  flex-direction: row;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-top: 0;
-  padding-bottom: var(--nb-space-2);
-  white-space: nowrap;
+[data-ancho='compacto'] .nb-ajustes-nav {
+  flex-flow: row wrap;
+  overflow-y: visible;
+  padding-bottom: 0;
+}
+
+[data-ancho='compacto'] .nb-ajustes-destino {
   gap: var(--nb-space-2);
-}
-
-[data-clase='compacto'] .nb-ajustes-destino,
-[data-clase='medio'] .nb-ajustes-destino {
   width: auto;
-  flex-shrink: 0;
+  min-height: 2.25rem;
+  padding: 0 var(--nb-space-3);
 }
 
 .nb-ajustes .nb-permiso-estado {
@@ -334,8 +346,8 @@
 }
 
 .nb-ajustes .nb-tope[aria-checked='true'] {
-  background: var(--m3c-secondary-container);
-  color: var(--m3c-on-secondary-container);
+  background: var(--m3c-primary-container);
+  color: var(--m3c-on-primary-container);
 }
 
 .nb-ajustes .nb-proveedor-activo {

@@ -40,6 +40,23 @@ pub fn mobile_set_enabled(
     Ok(state.movil.estado())
 }
 
+/// Si el cortafuegos del sistema deja llegar al teléfono. Solo comprueba: no
+/// pide nada ni abre ventanas.
+#[tauri::command(async)]
+#[must_use]
+pub fn mobile_firewall() -> crate::cortafuegos::PermisosRed {
+    crate::cortafuegos::comprobar()
+}
+
+/// Pide al sistema, con su ventana de administrador, que deje llegar al
+/// teléfono, y devuelve cómo quedó. Si se dice que no, se puede volver a pedir.
+#[tauri::command(async)]
+#[must_use]
+pub fn mobile_firewall_allow() -> crate::cortafuegos::PermisosRed {
+    let _ = crate::cortafuegos::pedir();
+    crate::cortafuegos::comprobar()
+}
+
 /// Un QR y un código nuevos para emparejar un teléfono. Enciende el servidor si
 /// estaba apagado, porque emparejar sin escuchar no tiene sentido.
 ///
@@ -65,6 +82,20 @@ pub fn mobile_pair(state: State<'_, AppState>) -> NbResult<crate::movil::Emparej
 #[tauri::command(async)]
 pub fn mobile_devices(state: State<'_, AppState>) -> NbResult<Vec<crate::movil::Telefono>> {
     state.movil.telefonos()
+}
+
+/// El teléfono que va más adelante que este equipo en un libro, para ofrecer el
+/// salto al abrirlo. Nada si ninguno lo está.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+#[tauri::command(async)]
+pub fn mobile_position(
+    state: State<'_, AppState>,
+    edition_id: String,
+) -> NbResult<Option<crate::movil::PosicionDeTelefono>> {
+    crate::movil::repositorio::mas_adelante(&state.db, &edition_id)
 }
 
 /// Revoca un teléfono: deja de poder conectarse en ese momento.

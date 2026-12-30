@@ -286,4 +286,13 @@ mod pruebas {
         assert_eq!(KOKORO_82M.voces_de("es").len(), 3);
         assert!(KOKORO_82M.voces_de("en-US").is_empty());
     }
+
+    #[test]
+    fn una_voz_se_dice_por_su_nombre_y_no_por_su_identificador() {
+        assert_eq!(crate::voice::nombre_de("ef_dora"), Some("Dora"));
+        for l in crate::voice::locutores::catalogo::LOCUTORES {
+            assert_eq!(crate::voice::nombre_de(l.id), Some(l.nombre));
+        }
+        assert_eq!(crate::voice::nombre_de("voz-que-ya-no-esta"), None);
+    }
 }

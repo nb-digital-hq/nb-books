@@ -231,6 +231,14 @@ pub fn update_setting(
         // La voz neuronal comparte el tope, así que un tope bajado la suelta a ella
         // también: son 600 MB, y dejarlos fuera del tope sería tener dos topes.
         state.voz_neuronal.aplicar(presupuesto);
+        state.voces.locutores.aplicar(presupuesto);
+    }
+
+    if matches!(
+        clave,
+        SettingKey::AnnouncerStyle | SettingKey::AnnouncerVoices | SettingKey::VoiceProvider
+    ) {
+        aplicar_ajustes_de_locutores(&conn, &state.voces.locutores)?;
     }
 
     Ok(Setting {
@@ -239,6 +247,32 @@ pub fn update_setting(
         affects_first_paint: clave.affects_first_paint(),
         plane: clave.plane(),
     })
+}
+
+/// Lleva a los locutores lo que está guardado: cómo leen, quién lee cada idioma y si
+/// son ellos los elegidos para leer.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la base no responde.
+pub fn aplicar_ajustes_de_locutores(
+    conn: &rusqlite::Connection,
+    locutores: &crate::voice::locutores::Locutores,
+) -> NbResult<()> {
+    use crate::voice::locutores::{estilo::Estilo, Eleccion};
+
+    let texto = |clave| -> NbResult<String> {
+        Ok(match settings::get(conn, clave)? {
+            SettingValue::Text(valor) => valor,
+            _ => String::new(),
+        })
+    };
+    locutores.con_estilo(Estilo::leer(&texto(SettingKey::AnnouncerStyle)?));
+    locutores.con_eleccion(Eleccion::leer(
+        texto(SettingKey::VoiceProvider)? == "announcer",
+        &texto(SettingKey::AnnouncerVoices)?,
+    ));
+    Ok(())
 }
 
 #[cfg(test)]

@@ -275,6 +275,26 @@ const MIGRATIONS: &[Migration] = &[
         name: "retirar_acento_individual",
         sql: include_str!("../../migrations/V48__retirar_acento_individual.sql"),
     },
+    Migration {
+        version: 49,
+        name: "frases_y_escucha",
+        sql: include_str!("../../migrations/V49__frases_y_escucha.sql"),
+    },
+    Migration {
+        version: 50,
+        name: "nombres_del_libro",
+        sql: include_str!("../../migrations/V50__nombres_del_libro.sql"),
+    },
+    Migration {
+        version: 51,
+        name: "largo_en_la_ficha",
+        sql: include_str!("../../migrations/V51__largo_en_la_ficha.sql"),
+    },
+    Migration {
+        version: 52,
+        name: "materias_separadas",
+        sql: include_str!("../../migrations/V52__materias_separadas.sql"),
+    },
 ];
 
 /// Versión de esquema que esta compilación sabe manejar.

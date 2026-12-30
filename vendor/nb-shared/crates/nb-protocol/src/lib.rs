@@ -55,6 +55,21 @@ pub enum Operation {
     MeshPresence {
         peer_id: String,
     },
+    /// Envía datos de la app por NB Mesh a un par; solo ámbitos del catálogo de la propia app.
+    MeshSend {
+        peer_id: String,
+        scope: mesh::Scope,
+        body: Value,
+    },
+    /// Retira los mensajes recibidos por los ámbitos de `app` (hasta `max`).
+    MeshReceive {
+        app: String,
+        max: u16,
+    },
+    /// Clave de copias `.nbbackup` derivada de la Llave Soberana para `app`.
+    BackupAppKey {
+        app: String,
+    },
     ReadResource {
         key: ResourceKey,
     },
@@ -97,19 +112,42 @@ pub enum Outcome {
 #[serde(tag = "type", rename_all = "snake_case")]
 /// Resultados tipados; una capacidad ausente no se transforma en éxito supuesto.
 pub enum ResultData {
-    Hello { protocol_version: u16 },
+    Hello {
+        protocol_version: u16,
+    },
     Pong,
-    Capabilities { capabilities: Vec<Capability> },
+    Capabilities {
+        capabilities: Vec<Capability>,
+    },
     ShuttingDown,
     ResourceSnapshot(Snapshot<Value>),
     ResourceChange(ChangeResult<Value>),
     ResourceNoChange,
     MeshPresence(mesh::Peer),
     MeshUnavailable,
+    /// El nodo aceptó el mensaje en la cola de la sesión.
+    MeshSent,
+    /// Mensajes de la app retirados de la bandeja.
+    MeshInbox {
+        messages: Vec<mesh::Inbound>,
+    },
+    /// Código estable `MESH_*` de un envío o recepción rechazados.
+    MeshFailure {
+        code: String,
+    },
+    /// Clave de copias de la app, en hexadecimal (64 caracteres).
+    BackupAppKey {
+        app: String,
+        key: infrastructure::Secret,
+    },
+    /// La Llave Soberana no está cargada en NB Hub (bloqueada o sin configurar).
+    BackupKeyUnavailable,
     ModelReference(infrastructure::ModelReference),
     InfrastructureEstimate(infrastructure::Estimate),
     InfrastructureUnavailable,
-    ResourceFailure { code: ResourceError },
+    ResourceFailure {
+        code: ResourceError,
+    },
 }
 
 /// Identidad declarativa de una capacidad; no constituye credencial ni autorización.
@@ -184,7 +222,10 @@ impl Session {
             Operation::ResolveModel { .. } | Operation::EstimateInfrastructure { .. } => {
                 Self::ok(id, ResultData::InfrastructureUnavailable, false)
             }
-            Operation::MeshPresence { .. } => Self::ok(id, ResultData::MeshUnavailable, false),
+            Operation::MeshPresence { .. }
+            | Operation::MeshSend { .. }
+            | Operation::MeshReceive { .. } => Self::ok(id, ResultData::MeshUnavailable, false),
+            Operation::BackupAppKey { .. } => Self::ok(id, ResultData::BackupKeyUnavailable, false),
             Operation::ReadResource { .. }
             | Operation::ChangeResource { .. }
             | Operation::ObserveResource { .. } => Self::ok(

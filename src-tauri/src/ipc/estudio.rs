@@ -270,6 +270,49 @@ pub fn save_study_cards(
     crate::ai::cuaderno::guardar_tarjetas(&mut conn, &cards)
 }
 
+/// Guarda una tarjeta o una pregunta escrita a mano.
+///
+/// # Errors
+///
+/// - [`NbError::Internal`] si no cumple.
+/// - [`NbError::StorageFailure`] si la escritura falla.
+#[tauri::command(async)]
+pub fn create_study_card(
+    state: State<'_, AppState>,
+    card: crate::ai::cuaderno::TarjetaPropia,
+) -> NbResult<crate::ai::cuaderno::Tarjeta> {
+    let mut conn = state.db.connection()?;
+    crate::ai::cuaderno::crear_propia(&mut conn, card)
+}
+
+/// Una tanda de retos con lo que se ha marcado y consultado.
+///
+/// Cota: `practica::MAXIMO_DE_RETOS`, pida lo que pida la interfaz.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+#[tauri::command(async)]
+pub fn study_challenges(
+    state: State<'_, AppState>,
+    seed: u32,
+    limit: u32,
+) -> NbResult<Vec<crate::practica::Reto>> {
+    let conn = state.db.connection()?;
+    crate::practica::retos(&conn, u64::from(seed), limit)
+}
+
+/// Los repasos de las últimas semanas y lo que toca en esta.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+#[tauri::command(async)]
+pub fn study_progress(state: State<'_, AppState>) -> NbResult<crate::practica::Progreso> {
+    let conn = state.db.connection()?;
+    crate::practica::progreso(&conn)
+}
+
 /// Las tarjetas y preguntas guardadas, de un libro o de todos.
 ///
 /// Si `due_only` es `Some(true)`, filtra por las que tocan hoy.
@@ -310,20 +353,6 @@ pub fn review_study_card(
 ) -> NbResult<crate::ai::cuaderno::Tarjeta> {
     let mut conn = state.db.connection()?;
     crate::ai::cuaderno::responder_tarjeta(&mut conn, &id, rating)
-}
-
-/// Cantidad total y pendientes de repasar hoy para las tarjetas y preguntas de estudio.
-///
-/// # Errors
-///
-/// [`NbError::StorageFailure`] si la consulta falla.
-#[tauri::command(async)]
-pub fn study_card_counts(
-    state: State<'_, AppState>,
-    edition_id: Option<String>,
-) -> NbResult<crate::ai::cuaderno::CuentasDeTarjetas> {
-    let conn = state.db.connection()?;
-    crate::ai::cuaderno::cuentas_de_tarjetas(&conn, edition_id.as_deref())
 }
 
 /// Edita una tarjeta o una pregunta. Su procedencia no cambia.

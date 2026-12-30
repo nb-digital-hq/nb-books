@@ -350,6 +350,22 @@ fn tocar_el_plano_de_la_aplicacion_no_altera_el_del_libro_ni_al_reves() {
                 "library_view".to_owned(),
                 SettingValue::Text("cuadricula".to_owned())
             ),
+            (
+                "library_shelf".to_owned(),
+                SettingValue::Text("nogal:mixta".to_owned())
+            ),
+            (
+                "narrator_stage".to_owned(),
+                SettingValue::Text(String::new())
+            ),
+            (
+                "announcer_style".to_owned(),
+                SettingValue::Text(String::new())
+            ),
+            (
+                "announcer_voices".to_owned(),
+                SettingValue::Text(String::new())
+            ),
             // Las tres de F7: el orden de la biblioteca, las tarjetas plegadas de
             // la barra lateral y el tope de lo derivado. Las tres son de cómo se
             // usa la aplicación, no de cómo se compone un libro.
@@ -374,6 +390,7 @@ fn tocar_el_plano_de_la_aplicacion_no_altera_el_del_libro_ni_al_reves() {
                 "backup_last_at".to_owned(),
                 SettingValue::Text(String::new())
             ),
+            ("suite_board".to_owned(), SettingValue::Flag(true)),
             ("derived_budget".to_owned(), SettingValue::Number(20.0)),
             // Los hilos de la inferencia local: cero es automático.
             ("ai_threads".to_owned(), SettingValue::Number(0.0)),

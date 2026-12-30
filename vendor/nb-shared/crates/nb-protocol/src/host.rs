@@ -53,10 +53,24 @@ impl<'de> Deserialize<'de> for Credential {
 #[serde(rename_all = "snake_case")]
 /// Permisos explícitos por operación y recurso; no existe una concesión global implícita.
 pub enum Permission {
-    ResolveModel { model_id: String },
-    EstimateInfrastructure { app: String },
+    ResolveModel {
+        model_id: String,
+    },
+    EstimateInfrastructure {
+        app: String,
+    },
     Ping,
-    MeshPresence { peer_id: String },
+    MeshPresence {
+        peer_id: String,
+    },
+    /// Enviar y recibir datos NB Mesh por los ámbitos de una app (`app/…` del catálogo).
+    MeshData {
+        app: String,
+    },
+    /// Obtener la clave de copias derivada para una app.
+    BackupAppKey {
+        app: String,
+    },
     ListCapabilities,
     ReadResource(ResourceKey),
     ChangeResource(ResourceKey),

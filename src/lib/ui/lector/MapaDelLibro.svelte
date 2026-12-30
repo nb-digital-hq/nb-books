@@ -195,7 +195,8 @@
   }
 
   .nb-mapa-tramo[data-par='false'] {
-    background: var(--m3c-surface-container);
+    /* Alterna, pero siempre más claro que el panel: igual que él parecía un hueco. */
+    background: color-mix(in srgb, var(--m3c-surface-container-highest), var(--m3c-on-surface) 10%);
   }
 
   .nb-mapa-tramo[aria-current='true'] {

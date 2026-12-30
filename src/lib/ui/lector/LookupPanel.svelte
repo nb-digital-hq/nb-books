@@ -26,7 +26,8 @@
   que "esto se quedó fuera porque estás sin red".
 -->
 <script lang="ts">
-  import { textos } from '$lib/i18n';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
 
   import type { LookupOutcome, LookupSkipped } from '$core/ipc';
 
@@ -76,7 +77,10 @@
     etiquetas
   }: Props = $props();
 
-  const t = $derived({ ...textos().consulta, ...etiquetas } as Record<string, string>);
+  const t = $derived({ ...TEXTOS_DE_PANELES[idioma()].consulta, ...etiquetas } as Record<
+    string,
+    string
+  >);
   const texto = (clave: string): string => t[clave] ?? clave;
 
   const entradas = $derived(resultado?.entries ?? []);

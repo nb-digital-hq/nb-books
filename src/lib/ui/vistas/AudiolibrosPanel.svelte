@@ -8,7 +8,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { onDomainEvent, rutaDeImagen } from '$core/ipc';
-  import { idioma, textos } from '$lib/i18n';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import { TEXTOS_DE_AUDIO } from '$lib/i18n/locales/audio';
   import { mensajeDeError } from '$lib/i18n/errores';
   import type {
@@ -28,15 +29,21 @@
   import Icon from '../Icon.svelte';
   import MenuSelector from '../MenuSelector.svelte';
   import Spinner from '../Spinner.svelte';
-  import { capituloDe } from '../lector/capitulo';
+  import { tramosPreparables } from '../lector/capitulo';
 
   interface Props {
-    /** Libro abierto en el lector (con su índice) o enfocado en Biblioteca. */
+    /**
+     * El libro que se prepara: el abierto en el lector, con su índice, o el elegido en
+     * la Biblioteca, que lo pide aquí.
+     */
     libro?: {
       editionId: string;
       title: string;
       navegacion?: readonly NavigationEntry[];
+      abierto?: boolean;
     } | null;
+    /** Se llegó desde la ficha de un libro: se empieza por él y no por donde se dejó. */
+    empezarPorElLibro?: boolean;
     /** Colección activa como selección por defecto si no se elige otra. */
     coleccion?: { id: string; name: string } | null;
     /** Todas las colecciones disponibles para preparar en orden. */
@@ -47,21 +54,25 @@
     voz?: string | null;
     /** Enseñar en la biblioteca lo que ya está preparado. */
     alVerPreparados?: () => void;
+    /** Ponerlo a sonar en Audiolibros. */
+    alEscuchar?: (editionId: string) => void;
     etiquetas?: Readonly<Record<string, string>>;
   }
 
   let {
     libro = null,
+    empezarPorElLibro = false,
     coleccion = null,
     colecciones = [],
     cargarSeries,
     voz = null,
     alVerPreparados,
+    alEscuchar,
     etiquetas
   }: Props = $props();
 
   const t = $derived({
-    ...textos().voz,
+    ...TEXTOS_DE_PANELES[idioma()].voz,
     ...TEXTOS_DE_AUDIO[idioma()],
     ...etiquetas
   } as Record<string, string>);
@@ -74,46 +85,80 @@
   type AlcanceLibro = 'completo' | 'capitulos';
 
   /*
-   * El tipo elegido (Libro abierto, Serie, Colección) se recuerda entre aperturas
-   * del panel y entre sesiones. «Libro» solo se restaura si hay un libro abierto.
+   * El panel se abre donde se dejó: el tipo elegido (Libro abierto, Serie,
+   * Colección) y la serie o colección marcada, entre aperturas y entre sesiones.
+   * «Libro» se restaura aunque no haya un libro abierto: la pestaña ya explica que
+   * hay que abrir uno. Antes se cambiaba a «Colección» y, como el cambio se
+   * guardaba, el panel acababa siempre en Colección.
    */
   const CLAVE_MODO = 'nb-books:audiolibros-modo';
+  const CLAVE_SERIE = 'nb-books:audiolibros-serie';
+  const CLAVE_COLECCION = 'nb-books:audiolibros-coleccion';
   const MODOS: readonly ModoOrigen[] = ['libro', 'serie', 'coleccion'];
-  function modoGuardado(): ModoOrigen | null {
+  function leer(clave: string): string | null {
     try {
-      const v = localStorage.getItem(CLAVE_MODO) as ModoOrigen | null;
-      return v && MODOS.includes(v) ? v : null;
+      return localStorage.getItem(clave);
     } catch {
       return null;
     }
   }
-  let modoOrigen = $state<ModoOrigen>(
-    untrack(() => {
-      const g = modoGuardado();
-      if (g && (g !== 'libro' || libro)) return g;
-      return libro ? 'libro' : 'coleccion';
-    })
-  );
-  $effect(() => {
+  function recordar(clave: string, valor: string) {
     try {
-      localStorage.setItem(CLAVE_MODO, modoOrigen);
+      if (valor) localStorage.setItem(clave, valor);
     } catch {
       /* sin almacenamiento: se sigue sin recordar */
     }
-  });
+  }
+  function modoGuardado(): ModoOrigen | null {
+    const v = leer(CLAVE_MODO) as ModoOrigen | null;
+    return v && MODOS.includes(v) ? v : null;
+  }
+  let modoOrigen = $state<ModoOrigen>(
+    untrack(() =>
+      empezarPorElLibro ? 'libro' : (modoGuardado() ?? (libro ? 'libro' : 'coleccion'))
+    )
+  );
+  $effect(() => recordar(CLAVE_MODO, modoOrigen));
   let alcanceLibro = $state<AlcanceLibro>('completo');
   let seleccionados = $state<Set<string>>(new Set());
 
   let seriesDisponibles = $state<Shelf[]>([]);
-  let serieElegida = $state<string>('');
-  let coleccionElegida = $state<string>(untrack(() => coleccion?.id ?? colecciones[0]?.id ?? ''));
+  let serieElegida = $state<string>(untrack(() => leer(CLAVE_SERIE) ?? ''));
+  let coleccionElegida = $state<string>(
+    untrack(() => {
+      const guardada = leer(CLAVE_COLECCION);
+      if (coleccion?.id) return coleccion.id;
+      if (guardada && colecciones.some((c) => c.id === guardada)) return guardada;
+      return colecciones[0]?.id ?? '';
+    })
+  );
+  $effect(() => recordar(CLAVE_SERIE, serieElegida));
+  $effect(() => recordar(CLAVE_COLECCION, coleccionElegida));
 
-  const capitulos = $derived(libro?.navegacion ?? []);
+  const edicion = $derived(libro?.editionId);
+  let indiceLeido = $state.raw<{ de: string; entradas: readonly NavigationEntry[] } | null>(null);
+  const capitulos = $derived(
+    tramosPreparables(
+      libro?.navegacion ?? (indiceLeido?.de === edicion ? (indiceLeido?.entradas ?? []) : [])
+    )
+  );
 
   $effect(() => {
-    void libro?.editionId;
+    void edicion;
     alcanceLibro = 'completo';
     seleccionados = new Set();
+  });
+
+  // Un libro sin abrir no trae su índice. Si no se deja leer, queda preparar el entero.
+  $effect(() => {
+    if (!edicion || libro?.navegacion) return;
+    const de = edicion;
+    void comandos()
+      .then(({ audioChapters }) => audioChapters(de))
+      .then(({ entries }) => {
+        if (edicion === de) indiceLeido = { de, entradas: entries };
+      })
+      .catch(() => undefined);
   });
 
   $effect(() => {
@@ -126,7 +171,10 @@
     void cargarSeries({ kind: 'series', search: '', limit: 120 })
       .then((res) => {
         seriesDisponibles = res.shelves;
-        if (!serieElegida && res.shelves[0]) serieElegida = res.shelves[0].key;
+        // La serie recordada puede ya no existir (se vació o se renombró).
+        if (!res.shelves.some((s) => s.key === serieElegida)) {
+          serieElegida = res.shelves[0]?.key ?? '';
+        }
       })
       .catch(() => undefined);
   });
@@ -143,6 +191,30 @@
   let fallo = $state<string | null>(null);
   let aviso = $state<string | null>(null);
   let pidiendo = $state(false);
+  let confirmandoCancelar = $state(false);
+  let cancelando = $state(false);
+  /** Parar espera a que acabe la frase en curso: hasta entonces no se admite otro. */
+  const parando = $derived(cancelando && trabajo !== null);
+  const ocupado = $derived(pidiendo || parando);
+
+  /** Cancelar no deja nada: con algo ya hecho, se pregunta antes. */
+  async function cancelar() {
+    if ((trabajo?.done ?? 0) > 0 && !confirmandoCancelar) {
+      confirmandoCancelar = true;
+      return;
+    }
+    confirmandoCancelar = false;
+    cancelando = true;
+    try {
+      const { cancelAudio } = await comandos();
+      await cancelAudio();
+      await mirar();
+      if (!trabajo) cancelando = false;
+    } catch (e) {
+      cancelando = false;
+      fallo = mensajeDeError(e);
+    }
+  }
 
   async function mirar() {
     try {
@@ -175,6 +247,8 @@
       }),
       onDomainEvent('AudioJobFinished', (evento) => {
         trabajo = null;
+        confirmandoCancelar = false;
+        cancelando = false;
         aviso =
           evento.outcome === 'done'
             ? texto('audiolibrosTerminado')
@@ -212,9 +286,8 @@
     aviso = null;
     try {
       const { audioJob, audioQueue, startAudio } = await comandos();
-      const elegidos = capitulos.filter((c) => seleccionados.has(c.locator.href));
-      for (const entrada of elegidos) {
-        const cap = capituloDe(capitulos, entrada.locator);
+      const elegidos = capitulos.filter((c) => seleccionados.has(c.clave));
+      for (const cap of elegidos) {
         await startAudio(
           {
             kind: 'chapter',
@@ -222,7 +295,7 @@
             hrefs: cap.hrefs,
             fromPosition: cap.desde,
             toPosition: cap.hasta,
-            title: cap.titulo || entrada.title || libro.title
+            title: cap.titulo || libro.title
           },
           voz
         );
@@ -287,10 +360,10 @@
     }
   }
 
-  function alternarCapitulo(href: string) {
+  function alternarCapitulo(clave: string) {
     const next = new Set(seleccionados);
-    if (next.has(href)) next.delete(href);
-    else next.add(href);
+    if (next.has(clave)) next.delete(clave);
+    else next.add(clave);
     seleccionados = next;
   }
 
@@ -331,15 +404,23 @@
           <span>{texto('prepararFalta')} {duracion(trabajo.remainingMs / 1000)}</span>
         {/if}
       </div>
+      {#if confirmandoCancelar}
+        <p class="nb-ayuda" role="alert">
+          {texto('prepararSePierde').replace('{n}', String(porcentajeTrabajo))}
+        </p>
+      {/if}
       <div class="nb-acciones-fila">
-        <Button
-          variante="secundario"
-          onclick={() =>
-            void comandos()
-              .then(({ cancelAudio }) => cancelAudio())
-              .then(mirar)}
-        >
-          {texto('prepararCancelar')}
+        {#if confirmandoCancelar}
+          <Button variante="primario" onclick={() => (confirmandoCancelar = false)}>
+            {texto('prepararSeguir')}
+          </Button>
+        {/if}
+        <Button variante="secundario" deshabilitado={parando} onclick={() => void cancelar()}>
+          {parando
+            ? texto('prepararCancelando')
+            : confirmandoCancelar
+              ? texto('prepararDescartar')
+              : texto('prepararCancelar')}
         </Button>
       </div>
     </div>
@@ -361,7 +442,9 @@
       onclick={() => (modoOrigen = 'libro')}
     >
       <Icon nombre="lector" tamano={15} />
-      {texto('audiolibrosModoLibro')}
+      {libro && libro.abierto === false
+        ? texto('audiolibrosLibroElegido')
+        : texto('audiolibrosModoLibro')}
     </button>
     <button
       type="button"
@@ -420,7 +503,7 @@
               <button
                 type="button"
                 class="nb-enlace-mini"
-                onclick={() => (seleccionados = new Set(capitulos.map((c) => c.locator.href)))}
+                onclick={() => (seleccionados = new Set(capitulos.map((c) => c.clave)))}
               >
                 {texto('audiolibrosTodosCapitulos')}
               </button>
@@ -434,15 +517,15 @@
             </div>
           </div>
           <ul class="nb-capitulos-lista">
-            {#each capitulos as entrada (entrada.locator.href)}
+            {#each capitulos as tramo (tramo.clave)}
               <li>
                 <label class="nb-cap-fila">
                   <input
                     type="checkbox"
-                    checked={seleccionados.has(entrada.locator.href)}
-                    onchange={() => alternarCapitulo(entrada.locator.href)}
+                    checked={seleccionados.has(tramo.clave)}
+                    onchange={() => alternarCapitulo(tramo.clave)}
                   />
-                  <span>{entrada.title || entrada.locator.href}</span>
+                  <span>{tramo.titulo || tramo.hrefs[0]}</span>
                 </label>
               </li>
             {/each}
@@ -450,7 +533,7 @@
           <div class="nb-acciones-fila">
             <Button
               variante="primario"
-              deshabilitado={pidiendo || seleccionados.size === 0}
+              deshabilitado={ocupado || seleccionados.size === 0}
               onclick={() => void prepararCapitulosSeleccionados()}
             >
               {texto('audiolibrosPrepararCapitulos').replace('{n}', String(seleccionados.size))}
@@ -458,26 +541,31 @@
           </div>
         {:else if preparado}
           <p class="nb-ayuda" role="status">
-            {texto('prepararLibroListo')}{#if preparado.status === 'partial'}
-              · {texto('prepararAMedias')}{/if}.
-            {texto('audiolibrosDondeSeEscucha')}
+            {preparado.status === 'partial'
+              ? texto('prepararLibroAMedias')
+              : texto('prepararLibroListo')}.
           </p>
-          <p class="nb-ayuda">
-            {texto('preparadoConVoz')
-              .replace('{voz}', preparado.voice)
-              .replace('{modelo}', preparado.modelRev)}
+          <p class="nb-ayuda" role="status">
+            {#if preparado.voiceName}{texto('preparadoConVoz').replace(
+                '{voz}',
+                preparado.voiceName
+              )}.{/if}
+            {#if !preparado.matchesCurrent}{texto('preparadoVozDiferente')}{/if}
           </p>
-          {#if !preparado.matchesCurrent}
-            <p class="nb-fallo" role="status">{texto('preparadoVozDiferente')}</p>
-          {/if}
           <div class="nb-acciones-fila">
-            {#if !preparado.matchesCurrent}
+            {#if alEscuchar && libro}
+              {@const { editionId } = libro}
+              <Button variante="primario" onclick={() => alEscuchar(editionId)}>
+                {texto('audiolibrosEscuchar')}
+              </Button>
+            {/if}
+            {#if !preparado.matchesCurrent || preparado.status === 'partial'}
               <Button
-                variante="primario"
+                variante="secundario"
                 onclick={() => void prepararLibroCompleto()}
-                deshabilitado={pidiendo}
+                deshabilitado={ocupado}
               >
-                {texto('prepararRegenerar')}
+                {preparado.matchesCurrent ? texto('prepararEntero') : texto('prepararRegenerar')}
               </Button>
             {/if}
             <Button
@@ -530,14 +618,14 @@
             <Button
               variante="secundario"
               onclick={() => void escucharMuestra()}
-              deshabilitado={pidiendo}
+              deshabilitado={ocupado}
             >
               {texto('prepararMuestra')}
             </Button>
             <Button
               variante="primario"
               onclick={() => void prepararLibroCompleto()}
-              deshabilitado={pidiendo || !coste.fits}
+              deshabilitado={ocupado || !coste.fits}
             >
               {texto('prepararEmpezar')}
             </Button>
@@ -569,7 +657,7 @@
         <div class="nb-acciones-fila">
           <Button
             variante="primario"
-            deshabilitado={pidiendo || !serieElegida}
+            deshabilitado={ocupado || !serieElegida}
             onclick={() => void encolarSerie()}
           >
             {texto('audiolibrosSerie')}
@@ -598,7 +686,7 @@
         <div class="nb-acciones-fila">
           <Button
             variante="primario"
-            deshabilitado={pidiendo || !coleccionElegida}
+            deshabilitado={ocupado || !coleccionElegida}
             onclick={() => void encolarColeccion()}
           >
             {texto('audiolibrosColeccion')}
@@ -612,7 +700,8 @@
     <div class="nb-tarjeta">
       <span class="nb-rotulo">{texto('audiolibrosEnCola')} ({cola.length})</span>
       <ul class="nb-cola">
-        {#each cola as espera (espera.editionId)}
+        <!-- Sin clave: puede haber varios capítulos del mismo libro. -->
+        {#each cola as espera}
           <li>{espera.title}</li>
         {/each}
       </ul>

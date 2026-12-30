@@ -138,6 +138,13 @@ fn cerrar_y_reabrir_devuelve_exactamente_donde_estaba() {
         }
         let destino = sesion.navigation().entries[2].locator.clone();
 
+        // Pedirlo otra vez sin haberlo cerrado -la ventana se recargó- da donde iba.
+        let otra_vez = almacen
+            .open(&escenario.db, &registro, &comic)
+            .and_then(|s| s.info_al_dia())
+            .expect("sigue abierto");
+        assert_eq!(otra_vez.locator, destino);
+
         // Cerrar es lo que vacía el antirrebote. Sin esto, la última posición
         // se quedaría apuntada y sin escribir.
         almacen.close(&comic).expect("cierre");

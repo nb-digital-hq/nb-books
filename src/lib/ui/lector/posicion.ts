@@ -58,6 +58,26 @@ export function indicePlano(entradas: readonly NavigationEntry[]): NavigationEnt
   return salida;
 }
 
+/**
+ * Qué entrada de una lista plana es la de este locator, o -1.
+ *
+ * El recurso solo no basta: las páginas de un PDF y de un cómic comparten uno, y
+ * buscar por él daba siempre la primera. Con eso, «siguiente» llevaba siempre a la
+ * página dos y no se pasaba de ahí. Entre las del mismo recurso gana la última que
+ * no empieza después de la posición; sin posiciones, la primera.
+ */
+export function indiceDeEntrada(plano: readonly NavigationEntry[], locator: Locator): number {
+  const aqui = locator.locations.position;
+  if (typeof aqui === 'number') {
+    const porPagina = plano.findLastIndex((e) => {
+      const suya = e.locator.locations.position;
+      return e.locator.href === locator.href && typeof suya === 'number' && suya <= aqui;
+    });
+    if (porPagina >= 0) return porPagina;
+  }
+  return plano.findIndex((e) => e.locator.href === locator.href);
+}
+
 /** Nombres inequívocos de capítulos: una página o un recurso compartido no identifica uno. */
 export function capitulosPorRecurso(entradas: readonly NavigationEntry[]): Record<string, string> {
   const nombres: Record<string, string> = Object.create(null);
@@ -84,7 +104,7 @@ export function capitulosPorRecurso(entradas: readonly NavigationEntry[]): Recor
  */
 export function posicionDe(locator: Locator, entradas: readonly NavigationEntry[]): Posicion {
   const plano = indicePlano(entradas);
-  const indice = plano.findIndex((e) => e.locator.href === locator.href);
+  const indice = indiceDeEntrada(plano, locator);
 
   const total = locator.locations.totalProgression;
   const porcentaje = porcentajeLeido(total);
@@ -164,7 +184,12 @@ export function anuncioDePosicion(
 
   // 1. Capítulo
   const partesCapitulo: string[] = [];
-  if (posicion.capitulo) {
+  // «Capítulo 1» a secas no añade nada a «Capítulo 1 de 10».
+  const numerado = `${etiquetas.capitulo} ${posicion.capituloNumero}`;
+  const soloElNumero =
+    posicion.capitulosTotales !== null &&
+    posicion.capitulo?.trim().toLowerCase() === numerado.toLowerCase();
+  if (posicion.capitulo && !soloElNumero) {
     partesCapitulo.push(posicion.capitulo);
   }
   if (posicion.capituloNumero !== null && posicion.capitulosTotales !== null) {

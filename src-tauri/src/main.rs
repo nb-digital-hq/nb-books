@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    aislar_la_suite_en_pruebas();
     usar_la_edicion_rapida_si_cabe();
     preferir_wayland();
     nb_books_lib::run();
@@ -80,6 +81,30 @@ fn usar_la_edicion_rapida_si_cabe() {
 /// usuario eligió; y `NB_BOOKS_X11=1` vuelve a X11 si algún equipo lo necesita.
 /// Va aquí, antes de cualquier hilo, porque cambiar el entorno con otros hilos
 /// vivos no es seguro.
+/// Con `NB_BOOKS_TEST_DIR`, las carpetas comunes de la suite —el tablero con los
+/// puentes, la presencia de las apps y los modelos de IA compartidos— también van
+/// al directorio de pruebas.
+///
+/// `nb_suite` y `nb_models` solo las desvían con sus propias variables, y sin esto
+/// una copia aislada publicaba en las carpetas reales: su presencia apuntaba al
+/// binario de pruebas y su instantánea pisaba la de la app instalada. Va antes que
+/// todo, con un solo hilo, y no pisa una variable que alguien ya haya puesto.
+fn aislar_la_suite_en_pruebas() {
+    let Some(base) = std::env::var_os(nb_books_lib::paths::TEST_DIR_ENV) else {
+        return;
+    };
+    let suite = std::path::PathBuf::from(base).join("nb-digital");
+    for (variable, carpeta) in [
+        ("NB_TABLERO_DIR", suite.join("tablero")),
+        ("NB_SUITE_DIR", suite.clone()),
+        ("NB_MODELS_DIR", suite.join("models")),
+    ] {
+        if std::env::var_os(variable).is_none_or(|v| v.is_empty()) {
+            std::env::set_var(variable, carpeta);
+        }
+    }
+}
+
 fn preferir_wayland() {
     #[cfg(target_os = "linux")]
     {

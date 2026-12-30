@@ -104,6 +104,8 @@ export interface DeclaracionDeVoz {
     | 'sin-sintetizador'
     | 'sin-voces'
     | 'sin-recursos'
+    /** Se eligió un locutor y no hay ninguno descargado. */
+    | 'sin-locutores'
     /**
      * El proveedor existe y **no está configurado**.
      *

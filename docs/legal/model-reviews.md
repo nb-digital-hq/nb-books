@@ -314,6 +314,38 @@ los abre Python**: los pesos los lee el lector restringido de Candle y las voces
 que saca los números del almacén sin tocar el pickle. No se afirma, se prueba:
 `tests/voz_neuronal.rs` le da al lector un pickle con una llamada dentro y comprueba que no ocurre.
 
+### Los locutores (`rhasspy/piper-voices`)
+
+Diecisiete voces opcionales en formato ONNX, revisadas el **2026-12-28**. Son las que ya revisó NB Sound, con los
+mismos archivos, tamaños y huellas. Solo entran las que se entrenaron con datos que permiten el uso comercial. Su
+nombre en la aplicación es un nombre de pila inventado: ninguna se presenta como la persona que grabó los datos.
+
+| Identificador | Voz                                 | Licencia de los datos              | Atribución                                                  |
+| ------------- | ----------------------------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `voz-es-es-1` | es_ES davefx (medium)               | CC0                                | No requerida                                                |
+| `voz-es-es-2` | es_ES carlfm (medium)               | Dominio público                    | No requerida                                                |
+| `voz-es-es-3` | es_ES sharvard (medium, hablante 1) | CC BY 3.0                          | Corpus Sharvard, Universidad de Edimburgo                   |
+| `voz-es-mx-1` | es_MX ald (medium)                  | Unlicense                          | No requerida                                                |
+| `voz-es-mx-2` | es_MX claude (high)                 | Apache 2.0                         | Voz «claude» del proyecto Piper-TTS-Spanish                 |
+| `voz-en-us-1` | en_US kristin (medium)              | Dominio público (LibriVox)         | No requerida                                                |
+| `voz-en-us-2` | en_US norman (medium)               | Dominio público (LibriVox)         | No requerida                                                |
+| `voz-en-us-3` | en_US ljspeech (medium)             | Dominio público (LJ Speech)        | No requerida                                                |
+| `voz-en-us-4` | en_US joe (medium)                  | CC0                                | No requerida                                                |
+| `voz-en-us-5` | en_US john (medium)                 | Dominio público (LibriVox)         | No requerida                                                |
+| `voz-en-gb-1` | en_GB cori (medium)                 | CC BY 4.0 (Hi-Fi TTS)              | Hi-Fi Multi-Speaker English TTS Dataset (Bakhturina et al.) |
+| `voz-en-gb-2` | en_GB alba (medium)                 | CC BY 4.0 (base Hi-Fi TTS, CC BY)  | Corpus Alba, Universidad de Edimburgo; base Hi-Fi TTS       |
+| `voz-en-gb-3` | en_GB vctk (medium, hablante 9)     | CC BY 4.0 (base Hi-Fi TTS, CC BY)  | CSTR VCTK Corpus, Universidad de Edimburgo; base Hi-Fi TTS  |
+| `voz-pt-br-1` | pt_BR cadu (medium)                 | CC0                                | No requerida                                                |
+| `voz-pt-br-2` | pt_BR jeff (medium)                 | CC0                                | No requerida                                                |
+| `voz-pt-br-3` | pt_BR faber (medium)                | CC0 (afinada desde una base CC BY) | Base de la voz: conjunto Hi-Fi TTS                          |
+| `voz-pt-pt-1` | pt_PT tugão (medium)                | CC0                                | No requerida                                                |
+
+No entran, por licencia no apta o sin aclarar: es_AR daniela, en_GB alan, northern_english_male,
+southern_english_female, semaine y jenny_dioco, y en_US hfc_female, hfc_male, ryan, amy, kusal y l2arctic. No hay
+voces femeninas de portugués con licencia apta en ese catálogo.
+
+El código de Piper no se incluye ni se copia. Los modelos los ejecuta ONNX Runtime con código propio.
+
 ### Los tres generativos, comparados
 
 | Modelo | Licencia | Descarga | Memoria cargado | Lectura / escritura (tokens/s) | Qué aporta, y qué cuesta |

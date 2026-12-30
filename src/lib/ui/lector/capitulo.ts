@@ -30,7 +30,7 @@ function aplanar(entradas: readonly NavigationEntry[]): NavigationEntry[] {
   return entradas.flatMap((e) => [e, ...aplanar(e.children)]);
 }
 
-function sinAncla(href: string): string {
+export function sinAncla(href: string): string {
   return href.split('#')[0] ?? href;
 }
 
@@ -70,4 +70,42 @@ export function capituloDe(entradas: readonly NavigationEntry[], actual: Locator
     desde: actualEntrada.pagina,
     hasta: siguiente?.pagina ?? null
   };
+}
+
+/** Una parte del libro que se puede preparar por separado. */
+export interface Tramo extends Capitulo {
+  /** Única en la lista: varias entradas del índice pueden apuntar al mismo sitio. */
+  clave: string;
+}
+
+/**
+ * Las partes de un libro, una por cada trozo **distinto** del documento.
+ *
+ * El índice no sirve tal cual: un EPUB mete a veces varios capítulos en un mismo
+ * archivo, y en un PDF todas las entradas comparten recurso. Las que caen en el
+ * mismo trozo salen juntas, con el título de la primera y el de la última.
+ */
+export function tramosPreparables(entradas: readonly NavigationEntry[]): Tramo[] {
+  const tramos = new Map<string, { locator: Locator; nivel: number; titulos: string[] }>();
+  const recorrer = (lista: readonly NavigationEntry[], nivel: number) => {
+    for (const { title, locator, children } of lista) {
+      const clave = `${sinAncla(locator.href)}|${locator.locations.position ?? ''}`;
+      const tramo = tramos.get(clave);
+      if (!tramo) tramos.set(clave, { locator, nivel, titulos: [title] });
+      else if (nivel <= tramo.nivel) tramo.titulos.push(title);
+      recorrer(children, nivel + 1);
+    }
+  };
+  recorrer(entradas, 0);
+
+  return [...tramos].map(([clave, { locator, titulos }]) => {
+    const conTexto = titulos.filter((titulo) => titulo.trim() !== '');
+    const primero = conTexto[0] ?? '';
+    const ultimo = conTexto.at(-1) ?? '';
+    return {
+      ...capituloDe(entradas, locator),
+      clave,
+      titulo: primero === ultimo ? primero : `${primero} – ${ultimo}`
+    };
+  });
 }

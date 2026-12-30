@@ -13,7 +13,8 @@
   import { urlPortada } from '$core/ipc';
   import { versionDePortada } from '$core/portadas.svelte';
   import { porcentajeLeido } from '$core/progreso';
-  import { textos } from '$lib/i18n';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
 
   import Icon from './Icon.svelte';
   import MenuSelector from './MenuSelector.svelte';
@@ -77,7 +78,7 @@
     alCerrarLibro
   }: Props = $props();
 
-  const t = $derived(textos().barraLectura);
+  const t = $derived(TEXTOS_DE_PANELES[idioma()].barraLectura);
   const porcentaje = $derived(
     porcentajeExplicito !== null
       ? porcentajeExplicito
@@ -87,17 +88,17 @@
   );
   const reproduciendoVoz = $derived(vozActiva && !vozPausada);
 
-  const VELOCIDADES = [
-    { valor: 135, etiqueta: '0,75x' },
-    { valor: 180, etiqueta: '1,0x' },
-    { valor: 225, etiqueta: '1,25x' },
-    { valor: 270, etiqueta: '1,5x' },
-    { valor: 315, etiqueta: '1,75x' },
-    { valor: 360, etiqueta: '2,0x' }
-  ] as const;
+  /** En palabras por minuto, que es lo que pide la voz: 180 es la velocidad natural. */
+  const VELOCIDADES = $derived.by(() => {
+    const cifra = new Intl.NumberFormat(idioma(), { maximumFractionDigits: 2 });
+    return [135, 180, 225, 270, 315, 360].map((valor) => ({
+      valor,
+      etiqueta: `${cifra.format(valor / 180)}x`
+    }));
+  });
 
   const velocidadCercana = $derived.by(() => {
-    let mejor: number = VELOCIDADES[1].valor;
+    let mejor = 180;
     let distancia = Number.POSITIVE_INFINITY;
     for (const opcion of VELOCIDADES) {
       const d = Math.abs(opcion.valor - velocidadLectura);
@@ -111,70 +112,98 @@
 </script>
 
 <section class="nb-barra-lectura" aria-label={t.region}>
-  <div class="nb-barra-libro">
-    <button
-      type="button"
-      class="nb-barra-identidad"
-      onclick={alAbrirLector}
-      aria-label={`${t.volverAlLector}: ${titulo}`}
-      title={t.volverAlLector}
-    >
-      <span class="nb-barra-portada"
-        ><Cover
-          {titulo}
-          autor={null}
-          imagen={tienePortada
-            ? urlPortada('libro', editionId, 96, versionDePortada(editionId))
-            : null}
-          ancho={38}
-        /></span
-      >
-      <span class="nb-barra-meta">
-        <span class="nb-barra-titulo">{titulo}</span>
-        {#if autor}
-          <span class="nb-barra-autor">{autor}</span>
-        {:else if capitulo}
-          <span class="nb-barra-autor">{capitulo}</span>
-        {/if}
-      </span>
-    </button>
-  </div>
-
-  <div class="nb-barra-centro">
-    <div class="nb-barra-controles">
+  <div class="nb-barra-fila">
+    <div class="nb-barra-libro">
       <button
         type="button"
-        class="nb-barra-btn"
-        onclick={alRetrocederVoz ?? alAbrirLector}
-        disabled={!alRetrocederVoz}
-        aria-label={t.fragmentoAnterior}
-        title={t.fragmentoAnterior}
+        class="nb-barra-identidad"
+        onclick={alAbrirLector}
+        aria-label={`${t.volverAlLector}: ${titulo}`}
+        title={t.volverAlLector}
       >
-        <Icon nombre="anterior" tamano={18} />
+        <span class="nb-barra-portada"
+          ><Cover
+            {titulo}
+            autor={null}
+            imagen={tienePortada
+              ? urlPortada('libro', editionId, 96, versionDePortada(editionId))
+              : null}
+            ancho={38}
+          /></span
+        >
+        <span class="nb-barra-meta">
+          <span class="nb-barra-titulo">{titulo}</span>
+          {#if autor}
+            <span class="nb-barra-autor">{autor}</span>
+          {:else if capitulo}
+            <span class="nb-barra-autor">{capitulo}</span>
+          {/if}
+        </span>
       </button>
+    </div>
 
-      <button
-        type="button"
-        class="nb-barra-btn nb-barra-btn-principal"
-        onclick={alAlternarVoz}
-        aria-label={reproduciendoVoz ? t.pausarVoz : t.reproducirVoz}
-        title={reproduciendoVoz ? t.pausarVoz : t.reproducirVoz}
-        aria-pressed={reproduciendoVoz}
-      >
-        <Icon nombre={reproduciendoVoz ? 'pausa' : 'reproducir'} tamano={18} />
-      </button>
+    <div class="nb-barra-centro">
+      <div class="nb-barra-controles">
+        <button
+          type="button"
+          class="nb-barra-btn"
+          onclick={alRetrocederVoz ?? alAbrirLector}
+          disabled={!alRetrocederVoz}
+          aria-label={t.fragmentoAnterior}
+          title={t.fragmentoAnterior}
+        >
+          <Icon nombre="anterior" tamano={18} />
+        </button>
 
-      <button
-        type="button"
-        class="nb-barra-btn"
-        onclick={alAvanzarVoz ?? alAbrirLector}
-        disabled={!alAvanzarVoz}
-        aria-label={t.fragmentoSiguiente}
-        title={t.fragmentoSiguiente}
-      >
-        <Icon nombre="siguiente" tamano={18} />
-      </button>
+        <button
+          type="button"
+          class="nb-barra-btn nb-barra-btn-principal"
+          onclick={alAlternarVoz}
+          aria-label={reproduciendoVoz ? t.pausarVoz : t.reproducirVoz}
+          title={reproduciendoVoz ? t.pausarVoz : t.reproducirVoz}
+          aria-pressed={reproduciendoVoz}
+        >
+          <Icon nombre={reproduciendoVoz ? 'pausa' : 'reproducir'} tamano={18} />
+        </button>
 
+        <button
+          type="button"
+          class="nb-barra-btn"
+          onclick={alAvanzarVoz ?? alAbrirLector}
+          disabled={!alAvanzarVoz}
+          aria-label={t.fragmentoSiguiente}
+          title={t.fragmentoSiguiente}
+        >
+          <Icon nombre="siguiente" tamano={18} />
+        </button>
+      </div>
+
+      <div class="nb-barra-progreso-fila">
+        <span class="nb-barra-progreso-texto">
+          {#if capitulo && detallePosicion !== capitulo && !detallePosicion?.startsWith(`${capitulo} `)}
+            <span class="nb-barra-capitulo">{capitulo}</span>
+          {/if}
+          {#if detallePosicion}
+            <span class="nb-barra-detalle">{detallePosicion}</span>
+          {/if}
+        </span>
+        <span
+          class="nb-barra-carril"
+          role="progressbar"
+          aria-label={t.progreso}
+          aria-valuenow={porcentaje}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <span class="nb-barra-relleno" style:width="{porcentaje}%"></span>
+        </span>
+        <span class="nb-barra-porcentaje">{porcentaje} %</span>
+      </div>
+    </div>
+
+    <div class="nb-barra-acciones">
+      <!-- La velocidad vive con las acciones: junto a los controles empujaba el
+         botón de reproducir fuera del centro de la barra. -->
       <MenuSelector
         opciones={VELOCIDADES}
         valor={velocidadCercana}
@@ -183,105 +212,90 @@
         compacto
         alineacion="derecha"
       />
-    </div>
+      {#if !enLector}
+        <button
+          type="button"
+          class="nb-barra-accion-primaria"
+          onclick={alAbrirLector}
+          aria-label={t.continuarLectura}
+          title={t.continuarLectura}
+        >
+          <Icon nombre="lector" tamano={18} />
+          <span class="nb-barra-accion-texto">{t.continuarLectura}</span>
+        </button>
+      {/if}
 
-    <div class="nb-barra-progreso-fila">
-      <span class="nb-barra-progreso-texto">
-        {#if capitulo && detallePosicion !== capitulo && !detallePosicion?.startsWith(`${capitulo} `)}
-          <span class="nb-barra-capitulo">{capitulo}</span>
-        {/if}
-        {#if detallePosicion}
-          <span class="nb-barra-detalle">{detallePosicion}</span>
-        {/if}
-      </span>
-      <span
-        class="nb-barra-carril"
-        role="progressbar"
-        aria-label={t.progreso}
-        aria-valuenow={porcentaje}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <span class="nb-barra-relleno" style:width="{porcentaje}%"></span>
-      </span>
-      <span class="nb-barra-porcentaje">{porcentaje} %</span>
-    </div>
-  </div>
-
-  <div class="nb-barra-acciones">
-    {#if !enLector}
       <button
         type="button"
-        class="nb-barra-accion-primaria"
-        onclick={alAbrirLector}
-        aria-label={t.continuarLectura}
-        title={t.continuarLectura}
+        class="nb-barra-btn"
+        onclick={alAbrirIndice}
+        aria-label={t.dondeEstoy}
+        title={t.dondeEstoy}
       >
-        <Icon nombre="lector" tamano={18} />
-        <span class="nb-barra-accion-texto">{t.continuarLectura}</span>
+        <Icon nombre="indice" tamano={18} />
       </button>
-    {/if}
 
-    <button
-      type="button"
-      class="nb-barra-btn"
-      onclick={alAbrirIndice}
-      aria-label={t.dondeEstoy}
-      title={t.dondeEstoy}
-    >
-      <Icon nombre="indice" tamano={18} />
-    </button>
+      <button
+        type="button"
+        class="nb-barra-btn"
+        onclick={alCrearMarcador}
+        aria-label={t.marcadorRapido}
+        title={t.marcadorRapido}
+      >
+        <Icon nombre="marcador" tamano={18} />
+      </button>
 
-    <button
-      type="button"
-      class="nb-barra-btn"
-      onclick={alCrearMarcador}
-      aria-label={t.marcadorRapido}
-      title={t.marcadorRapido}
-    >
-      <Icon nombre="marcador" tamano={18} />
-    </button>
+      <button
+        type="button"
+        class="nb-barra-btn"
+        onclick={alAbrirEstudio}
+        aria-label={t.estudio}
+        title={t.estudio}
+      >
+        <Icon nombre="estudio" tamano={18} />
+      </button>
 
-    <button
-      type="button"
-      class="nb-barra-btn"
-      onclick={alAbrirEstudio}
-      aria-label={t.estudio}
-      title={t.estudio}
-    >
-      <Icon nombre="estudio" tamano={18} />
-    </button>
+      <button
+        type="button"
+        class="nb-barra-btn"
+        onclick={alAbrirAudiolibros}
+        aria-label={t.audiolibros}
+        title={t.audiolibros}
+      >
+        <Icon nombre="fondoSonoro" tamano={18} />
+      </button>
 
-    <button
-      type="button"
-      class="nb-barra-btn"
-      onclick={alAbrirAudiolibros}
-      aria-label={t.audiolibros}
-      title={t.audiolibros}
-    >
-      <Icon nombre="fondoSonoro" tamano={18} />
-    </button>
-
-    <button
-      type="button"
-      class="nb-barra-btn nb-barra-btn-cerrar"
-      onclick={alCerrarLibro}
-      aria-label={t.cerrarLibro}
-      title={t.cerrarLibro}
-    >
-      <Icon nombre="cerrar" tamano={18} />
-    </button>
+      <button
+        type="button"
+        class="nb-barra-btn nb-barra-btn-cerrar"
+        onclick={alCerrarLibro}
+        aria-label={t.cerrarLibro}
+        title={t.cerrarLibro}
+      >
+        <Icon nombre="cerrar" tamano={18} />
+      </button>
+    </div>
   </div>
 </section>
 
 <style>
-  .nb-barra-lectura {
+  /*
+   * Tres columnas con los lados iguales: así el centro de la barra es el centro de
+   * la ventana y el botón de reproducir queda en él, como en la barra de NB Sound.
+   * Cada lado mide como poco lo que sus botones: con menos, se montaban sobre los del
+   * centro. Lo que cede al estrecharse la ventana está al final de esta hoja.
+   */
+  .nb-barra-fila {
     display: grid;
-    grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr) auto;
+    grid-template-columns: minmax(25rem, 1fr) minmax(10rem, 38rem) minmax(25rem, 1fr);
     align-items: center;
     gap: var(--nb-space-4);
     min-height: var(--nb-barra-lectura-alto);
     padding: 0 var(--nb-space-4);
+  }
+
+  .nb-barra-lectura {
+    container-type: inline-size;
     background: var(--m3c-surface-container-low);
     border-top: 1px solid var(--m3c-outline-variant);
     color: var(--m3c-on-surface);
@@ -289,6 +303,8 @@
 
   .nb-barra-libro {
     min-width: 0;
+    justify-self: start;
+    max-width: 100%;
   }
 
   .nb-barra-identidad {
@@ -355,21 +371,25 @@
     gap: var(--nb-space-2);
   }
 
+  /*
+   * Lo escrito a cada lado del carril va en columnas iguales: el carril queda
+   * centrado bajo los controles aunque «Capítulo 3 de 12» sea más largo que «6 %».
+   */
   .nb-barra-progreso-fila {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 3fr) minmax(0, 1fr);
     align-items: center;
     gap: var(--nb-space-2);
     width: 100%;
-    max-width: 38rem;
     min-width: 0;
   }
 
   .nb-barra-progreso-texto {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--nb-space-2);
     min-width: 0;
-    max-width: 12rem;
     font-size: var(--nb-text-xs);
     color: var(--m3c-on-surface-variant);
   }
@@ -382,8 +402,7 @@
   }
 
   .nb-barra-carril {
-    flex: 1 1 auto;
-    min-width: 4rem;
+    min-width: 0;
     height: 4px;
     border-radius: var(--nb-radius-full);
     background: var(--m3c-surface-container-highest);
@@ -397,7 +416,7 @@
   }
 
   .nb-barra-porcentaje {
-    flex: 0 0 auto;
+    justify-self: start;
     font-size: var(--nb-text-xs);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -407,8 +426,10 @@
   .nb-barra-acciones {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
+    justify-self: end;
     gap: var(--nb-space-1);
-    flex-shrink: 0;
+    min-width: 0;
   }
 
   .nb-barra-btn {
@@ -479,5 +500,49 @@
 
   .nb-barra-accion-texto {
     line-height: 1;
+  }
+
+  /* En un centro estrecho, columnas iguales a los lados recortaban «Capítulo 3 de 12». */
+  @container (max-width: 84rem) {
+    .nb-barra-progreso-fila {
+      grid-template-columns: fit-content(45%) minmax(3rem, 1fr) auto;
+    }
+  }
+
+  /* Sin sitio para el rótulo, «Continuar lectura» queda en su icono, con su nombre al pasar. */
+  @container (max-width: 64rem) {
+    .nb-barra-fila {
+      grid-template-columns: minmax(20.5rem, 1fr) minmax(10rem, 38rem) minmax(20.5rem, 1fr);
+    }
+
+    .nb-barra-accion-texto {
+      display: none;
+    }
+
+    .nb-barra-accion-primaria {
+      padding: 0 var(--nb-space-2);
+    }
+  }
+
+  @container (max-width: 54rem) {
+    .nb-barra-fila {
+      grid-template-columns: minmax(0, 1fr) minmax(9rem, 1.5fr) auto;
+    }
+  }
+
+  @container (max-width: 46rem) {
+    .nb-barra-fila {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: var(--nb-space-2);
+    }
+
+    .nb-barra-meta,
+    .nb-barra-progreso-texto {
+      display: none;
+    }
+
+    .nb-barra-progreso-fila {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
   }
 </style>

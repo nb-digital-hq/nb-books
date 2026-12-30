@@ -526,6 +526,75 @@ impl Collection {
     }
 }
 
+/// Las ediciones de una persona como autora, para cruzarlas con cada colección.
+///
+/// Es el mismo criterio que `BrowseFilter::Author`: por nombre y con papel de
+/// autor, así que la página del autor y su lista de libros cuentan lo mismo.
+const EDICIONES_DEL_AUTOR: &str = "SELECT ec.edition_id FROM contributors c
+                                     JOIN edition_contributors ec ON ec.contributor_id = c.id
+                                    WHERE c.name = ? AND ec.role = 'author'";
+
+impl Collection {
+    /// Las colecciones que tienen algún libro de este autor, con cuántos suyos.
+    ///
+    /// `members` es lo que tiene **del autor**, no el total de la colección: es
+    /// lo que la página del autor enseña («3 libros suyos en Favoritos»). Las por
+    /// regla se evalúan ahora, igual que en `summaries`, cruzadas en la base con
+    /// sus ediciones; nunca se trae la colección entera para filtrarla aquí.
+    ///
+    /// # Errors
+    ///
+    /// [`NbError::StorageFailure`] si alguna consulta falla, o
+    /// [`NbError::DocumentCorrupted`] si una colección por regla no tiene regla.
+    pub fn of_author(conn: &Connection, author: &str) -> NbResult<Vec<CollectionSummary>> {
+        let mut resultado = Vec::new();
+        for coleccion in Self::list(conn)? {
+            let suyos: i64 = match (&coleccion.kind, &coleccion.rule) {
+                (CollectionKind::Manual, _) => conn
+                    .query_row(
+                        &format!(
+                            "SELECT count(*) FROM collection_items
+                              WHERE collection_id = ? AND edition_id IN ({EDICIONES_DEL_AUTOR})"
+                        ),
+                        (&coleccion.id, author),
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| fallo(&e))?,
+                (CollectionKind::Rule, Some(regla)) => {
+                    let (donde, mut parametros) = regla.a_sql();
+                    parametros.push(author.to_owned());
+                    conn.query_row(
+                        &format!(
+                            "SELECT count(*) FROM editions e
+                              WHERE ({donde}) AND e.id IN ({EDICIONES_DEL_AUTOR})"
+                        ),
+                        rusqlite::params_from_iter(parametros.iter()),
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| fallo(&e))?
+                }
+                (CollectionKind::Rule, None) => return Err(NbError::DocumentCorrupted),
+            };
+            if suyos > 0 {
+                resultado.push(CollectionSummary {
+                    id: coleccion.id,
+                    name: coleccion.name,
+                    kind: coleccion.kind,
+                    origin: coleccion.origin,
+                    members: u32::try_from(suyos).unwrap_or(u32::MAX),
+                });
+            }
+        }
+        // Primero donde más tiene, como las estanterías; el nombre desempata.
+        resultado.sort_by(|a, b| {
+            b.members
+                .cmp(&a.members)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(resultado)
+    }
+}
+
 fn contar_elementos(conn: &Connection, collection_id: &str) -> NbResult<i64> {
     conn.query_row(
         "SELECT count(*) FROM collection_items WHERE collection_id = ?1",

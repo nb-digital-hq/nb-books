@@ -91,6 +91,19 @@ export function fundirRectangulos(brutos: readonly RectanguloDeMarca[]): Rectang
   return salida;
 }
 
+/** Dónde cae un tramo de texto, un rectángulo por renglón, desde el origen del lienzo. */
+export function cajasDe(rango: Range, dentro: HTMLElement): RectanguloDeMarca[] {
+  const origen = dentro.getBoundingClientRect();
+  const desde = (r: DOMRect) => ({
+    left: r.left + dentro.scrollLeft - origen.left,
+    top: r.top + dentro.scrollTop - origen.top,
+    width: r.width,
+    height: r.height
+  });
+  const cajas = fundirRectangulos(Array.from(rango.getClientRects(), desde));
+  return cajas.length > 0 ? cajas : fundirRectangulos([desde(rango.getBoundingClientRect())]);
+}
+
 /**
  * Mide dónde cae cada marca sobre el lienzo actual, sin registrar nada en
  * `CSS.highlights`.
@@ -101,35 +114,13 @@ export function medirMarcas(
   nodos: readonly Text[],
   marcas: readonly Marca[]
 ): MarcaMedida[] {
-  const cajaDelLienzo = dentro.getBoundingClientRect();
-  const desplazamientoX = dentro.scrollLeft - cajaDelLienzo.left;
-  const desplazamientoY = dentro.scrollTop - cajaDelLienzo.top;
   const medidas: MarcaMedida[] = [];
 
   for (const marca of marcas) {
     const rango = rangoDe(proyectado, nodos, marca);
     if (!rango) continue;
 
-    const crudos = Array.from(rango.getClientRects(), (r) => ({
-      left: r.left + desplazamientoX,
-      top: r.top + desplazamientoY,
-      width: r.width,
-      height: r.height
-    }));
-    let cajas = fundirRectangulos(crudos);
-    if (cajas.length === 0) {
-      const envolvente = rango.getBoundingClientRect();
-      if (envolvente.width > 0 && envolvente.height > 0) {
-        cajas = [
-          {
-            left: envolvente.left + desplazamientoX,
-            top: envolvente.top + desplazamientoY,
-            width: envolvente.width,
-            height: envolvente.height
-          }
-        ];
-      }
-    }
+    const cajas = cajasDe(rango, dentro);
     if (cajas.length === 0) continue;
 
     const elBloque = bloqueEn(proyectado, nodos, marca.inicio);

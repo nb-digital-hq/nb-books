@@ -107,6 +107,11 @@ U+2060, espacios de ancho cero, guion blando) pueden perderse. Por eso la cita s
 aparece, sin contar esos caracteres ni los espacios de ninguno de los dos lados. El tramo encontrado es siempre el
 del texto original, así que el `#char` del Locator no cambia.
 
+**Cuál de las apariciones.** Una palabra corta se repite en la misma página, y la progresión dice por dónde se lee y
+no dónde se seleccionó. Por eso `locator_for_selection` recibe además lo que va justo delante de lo seleccionado
+(`before`): gana la aparición con más coincidencia, sin contar espacios, y a igualdad la más cercana. Al resolver, una
+cita que no está en su `#char` se busca antes en su mismo recurso, junto a donde se dijo.
+
 Al abrir el documento se intenta el selector 1; si falla, se busca por cita con tolerancia; si falla, se usa la
 posición aproximada y **la anotación se marca visiblemente como reanclada de forma aproximada**. Nunca se
 descarta silenciosamente una anotación del usuario, y nunca se muestra en un lugar equivocado sin advertencia.
@@ -528,11 +533,34 @@ formato, que la voz funcione "sobre EPUB y sobre PDF con capa de texto": la supe
 marcado en uno y fragmentos de la capa de texto en el otro. Un escaneado sin OCR no tiene bloques, y ahí no hay
 nada que narrar: se declara con `motivoSinTexto`, que es la otra mitad del criterio.
 
+`frasesDe` parte esos bloques en frases, que es lo que se dice, y de cada una recuerda su bloque. **El índice de la
+frase no es el del bloque**: la superficie recibe `narrador.parrafo`. En una página fija los bloques son renglones y no
+párrafos: se dicen de corrido y las palabras cortadas a final de renglón, enteras.
+
+Al acabarse un capítulo, `alAcabar` pide el siguiente. Este llega en dos pasos, primero su `Locator` y luego su texto, y
+la voz espera al segundo: los bloques que hay hasta entonces son todavía los del anterior.
+
+### Seguir a la voz
+
+La superficie señala la frase (`frase.ts`) y la lleva a la vista solo si la anterior lo estaba: a quien se fue a otra
+parte no se le trae de vuelta. Un audio preparado se sigue igual y **no vuelve a pintar el capítulo en cada frase**.
+
+### El hueco de una esquina
+
+`hueco.ts` deja libre una esquina para el narrador, como el ajuste «cuadrado» de un procesador de textos. Añade
+elementos flotantes vacíos **delante** del texto, que no cambia ni en una letra: es el sistema de coordenadas de las
+marcas. En continuo uno baja con el desplazamiento; en páginas hay una pareja por página. Si al lado no cabe un renglón
+legible, el texto pasa por debajo. NB Books Mobile usa este mismo archivo, así que no puede importar nada.
+
 ### Una sola voz en toda la aplicación
 
 Hay una salida de audio. Con la vista dividida hay dos lectores y sigue habiendo una voz: narrar dos documentos
 a la vez no se entiende, y un narrador por mitad obligaría a inventar quién calla a quién. Empezar a narrar en
 una mitad para la otra, como en cualquier reproductor.
+
+La voz tiene un dueño, `narrador.documento`: solo ese lector le dicta su texto, y solo en él se marca y se sigue el
+párrafo. El otro toma el turno al empezar a narrar (`narrar()`), o al recibir el teclado con la voz parada; cambiar de
+mitad no la calla.
 
 ## 5.5 La narración que trae el propio libro
 
@@ -627,6 +655,12 @@ núcleo. Ver [ADR-004](../adr/004-reader-locator-model.md).
 comparte el mismo recurso. La rasterización solicita hasta 2.000 píxeles de ancho y adapta la resolución a la
 proporción de la página para no superar 5.000.000 de píxeles. La clave de caché incluye ambos límites para no reutilizar imágenes anteriores
 de menor resolución o superiores al presupuesto. La cabecera usa el título de la sesión.
+
+Las páginas de un PDF y de un cómic comparten recurso, así que **el recurso solo no identifica una página**: qué
+entrada del índice es la de una posición lo decide `indiceDeEntrada` (`src/lib/ui/lector/posicion.ts`), que mira
+también la página, y de ahí salen pasar página, el mapa y la entrada marcada del índice. La voz sigue la misma regla
+para saber que ha cambiado de página. Una marca sobre un PDF se resuelve a su página y se coloca en ella buscando la
+cita en la capa de texto, sin contar los espacios y, si se repite, por lo que la precede.
 
 Una posición solicitada desde búsqueda se descarta al abrir otro documento o cerrar el actual. Así, un locator
 pendiente no se guarda como posición del documento siguiente. La lista de continuar leyendo ordena por la

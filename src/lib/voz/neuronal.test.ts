@@ -53,7 +53,7 @@ function respuesta(extra: Record<string, unknown> = {}) {
     installed: true,
     ready: true,
     reason: null,
-    factor: 0.4,
+    speed: { value: 0.4, measuredAt: '2026-12-28T00:00:00Z', sameMachine: true },
     voices: VOCES,
     ...extra
   };
@@ -108,7 +108,9 @@ describe('la voz neuronal local', () => {
   // dejara la voz sin ofrecer. Ese día se fijó que la aplicación recomienda y no
   // obliga, y esto es la regresión de ese cambio.
   it('en una máquina lenta se ofrece igual, avisando de que se cortará', async () => {
-    vista.mockResolvedValue(respuesta({ ready: false, reason: 'DEMASIADO_LENTA', factor: 1.7 }));
+    vista.mockResolvedValue(
+      respuesta({ ready: false, reason: 'DEMASIADO_LENTA', speed: { value: 1.7 } })
+    );
     const voz = new VozNeuronalLocal();
     const declaracion = await voz.preparar();
 

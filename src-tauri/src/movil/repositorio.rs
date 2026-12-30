@@ -9,6 +9,8 @@ use ts_rs::TS;
 use super::emparejamiento::{generar_token, huella_token};
 use crate::db::{write_transaction, Database};
 use crate::error::{NbError, NbResult};
+use crate::reader::progress;
+use crate::reader::Locator;
 
 /// Cuántos teléfonos puede tener emparejados una instalación a la vez.
 ///
@@ -36,6 +38,23 @@ pub struct Telefono {
     pub visto_en: Option<String>,
     /// Si en este momento controla el lector con Leer en el PC.
     pub controlando: bool,
+}
+
+/// Un teléfono que va más adelante que este equipo en un libro. Es lo que se
+/// ofrece al abrirlo: la posición del teléfono nunca sustituye sola a la del PC.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(
+    export,
+    export_to = "../../src/lib/bindings/",
+    rename = "MobilePosition"
+)]
+pub struct PosicionDeTelefono {
+    /// Cómo se llama el teléfono.
+    pub nombre: String,
+    pub locator: Locator,
+    /// Cuánto lleva leído, de 0 a 1.
+    pub progresion: f64,
 }
 
 /// Qué parte de la biblioteca recibe un teléfono. Las listas se combinan; `todo`
@@ -170,6 +189,56 @@ pub fn listar(db: &Database, controlando: Option<&str>) -> NbResult<Vec<Telefono
         })
         .map_err(|e| fallo(&e))?;
     filas.collect::<Result<Vec<_>, _>>().map_err(|e| fallo(&e))
+}
+
+/// Cuánto tiene que ir por delante el teléfono para ofrecer el salto. Dos
+/// pantallas de distinto tamaño no cortan la página en el mismo sitio, y ofrecer
+/// un salto de un párrafo solo estorba. Es el mismo margen que usa el teléfono.
+const MARGEN_DE_SALTO: f64 = 0.005;
+
+/// El teléfono emparejado que va más adelante que este equipo en una edición, si
+/// hay alguno. Un Locator que no se entiende se salta: no hay adónde ir con él.
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si la consulta falla.
+pub fn mas_adelante(db: &Database, edicion: &str) -> NbResult<Option<PosicionDeTelefono>> {
+    let conn = db.connection()?;
+    let avance = |l: &Locator| l.locations.total_progression.unwrap_or(0.0);
+    let aqui =
+        progress::load(&conn, edicion, progress::PERFIL)?.map_or(0.0, |p| avance(&p.locator));
+    let mut consulta = conn
+        .prepare(
+            "SELECT d.nombre, p.locator
+               FROM progreso_de_dispositivos p
+               JOIN dispositivos d ON d.id = p.dispositivo_id
+              WHERE p.edition_id = ?1 AND d.revocado_en IS NULL
+              ORDER BY p.actualizado_en DESC LIMIT ?2",
+        )
+        .map_err(|e| fallo(&e))?;
+    let filas = consulta
+        .query_map(rusqlite::params![edicion, MAX_DISPOSITIVOS as i64], |f| {
+            Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?))
+        })
+        .map_err(|e| fallo(&e))?;
+    let mut mejor: Option<PosicionDeTelefono> = None;
+    for fila in filas {
+        let (nombre, texto) = fila.map_err(|e| fallo(&e))?;
+        let Ok(locator) = serde_json::from_str::<Locator>(&texto) else {
+            continue;
+        };
+        let progresion = avance(&locator);
+        if progresion - aqui > MARGEN_DE_SALTO
+            && mejor.as_ref().is_none_or(|m| progresion > m.progresion)
+        {
+            mejor = Some(PosicionDeTelefono {
+                nombre,
+                locator,
+                progresion,
+            });
+        }
+    }
+    Ok(mejor)
 }
 
 /// Revoca un teléfono. La fila se conserva; su token deja de valer.
@@ -323,6 +392,67 @@ mod tests {
             .expect("fila");
         assert_ne!(guardado, token);
         assert_eq!(guardado, huella_token(&token));
+    }
+
+    #[test]
+    fn se_ofrece_el_telefono_que_va_mas_adelante_y_ninguno_mas() {
+        let db = Database::open_in_memory().expect("base");
+        let (cerca, _) = emparejar(&db, "Cerca", "android").expect("emparejar");
+        let (lejos, _) = emparejar(&db, "Lejos", "android").expect("emparejar");
+        let locator = |p: f64| {
+            serde_json::json!({
+                "version": 1, "href": "a.xhtml", "mediaType": "application/xhtml+xml",
+                "locations": { "totalProgression": p }
+            })
+            .to_string()
+        };
+        serde_json::from_str::<Locator>(&locator(0.1)).expect("el locator de la prueba vale");
+        {
+            let conn = db.connection().expect("conexión");
+            conn.execute_batch(
+                "INSERT INTO works (id, canonical_title) VALUES ('w1', 'Uno');
+                 INSERT INTO editions (id, work_id, title) VALUES ('e1', 'w1', 'Uno');",
+            )
+            .expect("libro");
+            for (id, p) in [(&cerca, 0.2), (&lejos, 0.6)] {
+                conn.execute(
+                    "INSERT INTO progreso_de_dispositivos (dispositivo_id, edition_id, locator, actualizado_en)
+                     VALUES (?1, 'e1', ?2, '2026-12-28T10:00:00.000Z')",
+                    rusqlite::params![id, locator(p)],
+                )
+                .expect("posición");
+            }
+        }
+        let nombre = || {
+            mas_adelante(&db, "e1")
+                .expect("consulta")
+                .map(|p| (p.nombre, p.progresion))
+        };
+        let leer_aqui = |p: f64| {
+            let conn = db.connection().expect("conexión");
+            let l: Locator = serde_json::from_str(&locator(p)).expect("locator");
+            progress::save(
+                &conn,
+                "e1",
+                progress::PERFIL,
+                &l,
+                crate::reader::Precision::Exact,
+            )
+            .expect("progreso");
+        };
+        // Sin nada leído aquí, y con menos leído que los dos: el más avanzado.
+        assert_eq!(nombre(), Some(("Lejos".to_owned(), 0.6)));
+        leer_aqui(0.1);
+        assert_eq!(nombre(), Some(("Lejos".to_owned(), 0.6)));
+        // Un teléfono revocado ya no cuenta.
+        revocar(&db, &lejos).expect("revocar");
+        assert_eq!(nombre(), Some(("Cerca".to_owned(), 0.2)));
+        // Por delante, o a un párrafo, no se ofrece nada.
+        leer_aqui(0.198);
+        assert_eq!(nombre(), None);
+        leer_aqui(0.5);
+        assert_eq!(nombre(), None);
+        assert_eq!(mas_adelante(&db, "otra").expect("consulta"), None);
     }
 
     #[test]

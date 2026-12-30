@@ -237,6 +237,8 @@ pub struct Generador {
     /// Lo que tardó de verdad cada fragmento en esta máquina, en microsegundos. Cero
     /// mientras no se haya medido.
     micros_por_fragmento: AtomicU64,
+    /// Lo que dio la prueba de velocidad, mientras no se haya preparado nada.
+    medidas: Option<Arc<crate::medidas::Medidas>>,
 }
 
 impl Generador {
@@ -261,7 +263,29 @@ impl Generador {
             pausado: AtomicBool::new(false),
             lector: Mutex::new(None),
             micros_por_fragmento: AtomicU64::new(0),
+            medidas: None,
         }
+    }
+
+    /// Con las medidas guardadas de este equipo.
+    #[must_use]
+    pub fn con_medidas(mut self, medidas: Arc<crate::medidas::Medidas>) -> Self {
+        self.medidas = Some(medidas);
+        self
+    }
+
+    /// Microsegundos por fragmento medidos en este equipo: los de lo último preparado o,
+    /// sin nada preparado, los de la prueba de velocidad.
+    fn micros_medidos(&self) -> Option<u64> {
+        let preparando = self.micros_por_fragmento.load(Ordering::Relaxed);
+        if preparando > 0 {
+            return Some(preparando);
+        }
+        let modelo = super::catalogo::modelo(self.vectorizador.modelo()?)?;
+        let prueba = self.medidas.as_ref()?.de(modelo.id, modelo.revision)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let micros = (prueba.value * 1_000.0) as u64;
+        (micros > 0).then_some(micros)
     }
 
     fn bloquear(&self) -> std::sync::MutexGuard<'_, Estado> {
@@ -294,12 +318,8 @@ impl Generador {
             }
         }
 
-        let medido = self.micros_por_fragmento.load(Ordering::Relaxed);
-        let micros = if medido == 0 {
-            MS_POR_FRAGMENTO_DE_FABRICA * 1_000
-        } else {
-            medido
-        };
+        let medido = self.micros_medidos();
+        let micros = medido.unwrap_or(MS_POR_FRAGMENTO_DE_FABRICA * 1_000);
         let bytes = pendientes * BYTES_POR_VECTOR;
         let cabe = match alcance {
             AlcanceDeVectores::Document { .. } => true,
@@ -314,7 +334,7 @@ impl Generador {
             pending: pendientes,
             bytes,
             seconds: (pendientes * micros).div_ceil(1_000_000),
-            measured_rate: medido != 0,
+            measured_rate: medido.is_some(),
             fits: cabe,
             model_ready: modelo.is_some(),
         })
@@ -327,15 +347,7 @@ impl Generador {
         let Some(paths) = &self.paths else {
             return true;
         };
-        let Some(medida) = crate::diagnostics::medir_almacenamiento(conn, paths) else {
-            return true;
-        };
-        if medida.documents_bytes == 0 {
-            return true;
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let despues = (medida.derived_bytes + bytes) as f64 / medida.documents_bytes as f64 * 100.0;
-        despues < medida.budget_percent
+        crate::diagnostics::medir_almacenamiento(conn, paths).is_none_or(|m| m.caben(bytes))
     }
 
     /// Empieza a vectorizar un alcance en segundo plano, o lo añade a lo que ya

@@ -23,8 +23,8 @@
 import type { Locator } from '$lib/bindings';
 
 import type { DeclaracionDeVoz, ProveedorDeVoz, VozDisponible } from './contrato';
-import { elegirVoz as deducirVoz } from './eleccion';
-import { enFrases } from './frases';
+import { elegirVoz as deducirVoz, idiomaBase, leerElegidos } from './eleccion';
+import { frasesDe } from './frases';
 import {
   ajustar,
   alternar,
@@ -41,6 +41,9 @@ import {
 import { VozDelRuntime } from './runtime';
 import { VozDelSistema } from './sistema';
 
+/** Un proveedor que tiene que preguntarle al runtime qué hay antes de declararlo. */
+type VozQueSePrepara = ProveedorDeVoz & { preparar(): Promise<DeclaracionDeVoz> };
+
 /**
  * El proveedor que no sale del dispositivo.
  *
@@ -52,31 +55,33 @@ let local: ProveedorDeVoz = new VozDelSistema();
 let proveedor: ProveedorDeVoz = local;
 
 /**
- * De dónde sale la voz: del sistema, del modelo de aquí dentro, o de un servicio.
- *
- * Son tres, y la de en medio es la que no existía cuando esto se
- * escribió: un modelo neuronal que corre en esta máquina y no manda nada a
- * ninguna parte.
+ * De dónde sale la voz: del sistema, de un locutor, del modelo neuronal, o de un
+ * servicio. Los dos de en medio se calculan aquí y no mandan nada a ninguna parte.
  */
-export type OrigenDeVoz = 'local' | 'neural' | 'remote';
+export type OrigenDeVoz = 'local' | 'announcer' | 'neural' | 'remote';
+
+/** El que dice la preferencia `voice_provider`; lo desconocido es la del sistema. */
+function origenGuardado(valor: string): OrigenDeVoz {
+  return valor === 'announcer' || valor === 'neural' || valor === 'remote' ? valor : 'local';
+}
 
 /**
  * De qué origen es un proveedor ya construido.
  *
- * **Por lo que declara y no por su clase.** Las dos que no son del sistema —la de
- * un servicio y la neuronal— viven en módulos que se cargan al elegirlas, y
- * comprobar `instanceof` aquí obligaría a traer los dos al arrancar solo para
- * poder preguntar.
+ * **Por lo que declara y no por su clase.** Las que no son del sistema viven en
+ * módulos que se cargan al elegirlas, y comprobar `instanceof` aquí obligaría a
+ * traerlos todos al arrancar solo para poder preguntar.
  */
 function origenDe(proveedor: ProveedorDeVoz): OrigenDeVoz {
   const id = proveedor.declarar().id;
   if (id === 'nube') return 'remote';
   if (id === 'neuronal') return 'neural';
+  if (id === 'locutores') return 'announcer';
   return 'local';
 }
 
 /**
- * Cuál de los tres está en uso, **sin ser estado reactivo**.
+ * Cuál está en uso, **sin ser estado reactivo**.
  *
  * Es lo mismo que dice `declaracion.id`, y aun así se guarda aparte por un
  * motivo concreto: quien llama a `preferir` es un efecto que lee las
@@ -124,10 +129,19 @@ let tramos: BloqueNarrable[] = [];
  * por el del párrafo y se habría resaltado el que no era.
  */
 let origenes: number[] = [];
+/** Cada frase como está en la página, que es como se busca para señalarla. */
+let escritas: string[] = [];
 let locator: Locator | null = null;
+/** Los bloques registrados y de qué capítulo son. */
+let registrados: readonly BloqueNarrable[] | null = null;
+let capitulo = '';
+/** Pasa al capítulo siguiente. Devuelve si lo había. */
+let alAcabar: (() => boolean) | null = null;
+/** Se acabó uno y el siguiente está por llegar: la voz sigue en cuanto llegue. */
+let esperando = false;
 
-/** Documento registrado, para saber cuándo hay que callar. */
-let ultimoDocumento = '';
+/** Documento registrado: cuándo hay que callar y qué lector es el dueño de la voz. */
+let ultimoDocumento = $state('');
 
 /**
  * Idioma del documento registrado y el de la interfaz: con qué se elige la voz.
@@ -148,6 +162,15 @@ let idiomaDeLaInterfaz = 'es';
 let vozGuardada: string | null = null;
 
 /**
+ * Qué locutor lee cada idioma. Con ellos la decisión es por idioma y no una sola: quien
+ * eligió a alguien para sus libros en español no lo quiere leyendo los ingleses.
+ */
+let locutorDeCadaIdioma: Readonly<Record<string, string>> = {};
+
+/** El idioma en el que se lee: el del documento o, si no lo dice, el de la interfaz. */
+const lenguaDeLectura = (): string => idiomaBase(idiomaDelDocumento ?? idiomaDeLaInterfaz);
+
+/**
  * Recalcula con qué voz se lee.
  *
  * Se llama al cambiar de documento, al llegar el catálogo del sintetizador y al
@@ -159,7 +182,8 @@ function ponerLaVozQueToca(): void {
   const elegida = deducirVoz(voces, {
     documento: idiomaDelDocumento,
     interfaz: idiomaDeLaInterfaz,
-    guardada: vozGuardada
+    guardada:
+      elegido === 'announcer' ? (locutorDeCadaIdioma[lenguaDeLectura()] ?? null) : vozGuardada
   });
   if (elegida && elegida !== estado.voz) estado = { ...estado, voz: elegida };
 }
@@ -231,7 +255,10 @@ function ejecutar(efecto: EfectoDeVoz | undefined): void {
             estado = avanzar(estado, marca);
           },
           alTerminarTramo: (bloque) => {
-            aplicar(terminarTramo(estado, bloque, tramos, locator ?? efecto.tramo.locator));
+            const sigue = terminarTramo(estado, bloque, tramos, locator ?? efecto.tramo.locator);
+            // Un libro no se calla al final de cada capítulo.
+            if (sigue.estado.estado === 'parada' && alAcabar?.()) esperar();
+            else aplicar(sigue);
           },
           alFallar: (motivo) => {
             // Que la interrumpan es lo que pasa al parar: no es un fallo y no
@@ -260,6 +287,20 @@ function ejecutar(efecto: EfectoDeVoz | undefined): void {
     case 'parar':
       proveedor.parar();
   }
+}
+
+/**
+ * Pone una voz de este equipo recién traída, si sigue siendo la elegida.
+ *
+ * Preguntar al runtime tarda, así que se declara lo que hay ahora y se vuelve a declarar
+ * cuando conteste; esperar aquí dejaría el panel de voz en blanco mientras tanto.
+ */
+async function adoptar(origen: OrigenDeVoz, nueva: VozQueSePrepara): Promise<void> {
+  if (elegido !== origen) return;
+  proveedor = nueva;
+  releer();
+  await nueva.preparar();
+  if (proveedor === nueva) releer();
 }
 
 /**
@@ -295,18 +336,16 @@ function ponerElProveedor(quiere: OrigenDeVoz, hayServicio: boolean): void {
       }
       case 'neural': {
         // El módulo de la voz neuronal se trae **al elegirla**: quien nunca la
-        // usa no paga sus kilobytes en el arranque, que tiene presupuesto. Y
-        // preguntar al runtime tarda —mide la máquina—, así que se declara lo que
-        // hay ahora y se vuelve a declarar cuando conteste; bloquear aquí dejaría
-        // el panel de voz en blanco mientras tanto.
-        void import('./neuronal').then(async ({ VozNeuronalLocal }) => {
-          if (elegido !== 'neural') return;
-          const neuronal = new VozNeuronalLocal();
-          proveedor = neuronal;
-          releer();
-          await neuronal.preparar();
-          if (proveedor === neuronal) releer();
-        });
+        // usa no paga sus kilobytes en el arranque, que tiene presupuesto.
+        void import('./neuronal').then(({ VozNeuronalLocal }) =>
+          adoptar('neural', new VozNeuronalLocal())
+        );
+        break;
+      }
+      case 'announcer': {
+        void import('./locutores').then(({ VozDeLocutores }) =>
+          adoptar('announcer', new VozDeLocutores())
+        );
         break;
       }
       default:
@@ -329,6 +368,31 @@ function ponerElProveedor(quiere: OrigenDeVoz, hayServicio: boolean): void {
   }
 }
 
+/** Mientras llega el capítulo siguiente no hay frase que señalar. */
+function esperar(): void {
+  esperando = true;
+  tramos = [];
+  origenes = [];
+  escritas = [];
+  estado = { ...estado, estado: 'hablando', marca: null };
+}
+
+/** Empieza a leer el capítulo recién llegado, o lo pasa si no tiene nada que decir. */
+function seguirAqui(posicion: Locator): void {
+  if (tramos.length === 0 && alAcabar?.()) {
+    esperar();
+    return;
+  }
+  esperando = false;
+  aplicar(empezar(estado, tramos, 0, posicion));
+}
+
+/** Otra voz u otra velocidad: repite la frase, salvo que no haya ninguna todavía. */
+function cambiar(cambio: Parameters<typeof ajustar>[1], posicion: Locator): void {
+  if (esperando) estado = { ...estado, ...cambio };
+  else aplicar(ajustar(estado, cambio, tramos, posicion));
+}
+
 function aplicar(transicion: TransicionDeVoz): void {
   estado = transicion.estado;
   ejecutar(transicion.efecto);
@@ -344,6 +408,17 @@ export const narrador = {
   },
   get estado(): EstadoDeNarracion {
     return estado;
+  },
+  /** La frase que se dice o en la que se quedó, o vacío. */
+  get frase(): string {
+    return estado.bloque < 0 ? '' : (escritas[estado.bloque] ?? '');
+  },
+  /**
+   * El párrafo de esa frase, que es lo que el lector señala, o `-1` si no suena nada.
+   * `estado.bloque` cuenta frases: usarlo como párrafo señala uno que aún no toca.
+   */
+  get parrafo(): number {
+    return estado.estado === 'parada' ? -1 : (origenes[estado.bloque] ?? -1);
   },
 
   /**
@@ -361,17 +436,22 @@ export const narrador = {
    * El lector dice qué hay para narrar.
    *
    * Cambiar de documento **para la voz**: seguir narrando los bloques del
-   * anterior diría en voz alta un texto que ya no está en la pantalla.
+   * anterior diría en voz alta un texto que ya no está en la pantalla. Cambiar de
+   * capítulo mientras habla, no: sigue por el principio del que se abre.
    */
   registrar(
     nuevos: readonly BloqueNarrable[],
     posicion: Locator,
     documento: string,
-    idioma?: string | null
+    idioma?: string | null,
+    opciones: { corridos?: boolean; alAcabar?: () => boolean } = {}
   ): void {
+    alAcabar = opciones.alAcabar ?? null;
     if (documento !== ultimoDocumento) {
       ultimoDocumento = documento;
       if (estado.estado !== 'parada') aplicar(parar(estado));
+      esperando = false;
+      registrados = null;
       // El idioma se relee al cambiar de libro, que es cuando puede cambiar, y
       // con él la voz: leer una novela en portugués con la voz del libro
       // anterior es el mismo defecto que leerla con la primera de la lista.
@@ -379,20 +459,34 @@ export const narrador = {
       ponerLaVozQueToca();
     }
 
+    locator = posicion;
+    // El capítulo se abre en dos pasos, primero dónde y luego su texto: hasta que llega
+    // el texto, los bloques son todavía los del anterior.
+    if (nuevos === registrados) return;
+    // Las páginas de un PDF comparten recurso: lo que cambia de una a otra es la página.
+    const sitio = `${posicion.href}|${posicion.locations.position ?? ''}`;
+    const otro = registrados !== null && sitio !== capitulo;
+    registrados = nuevos;
+    capitulo = sitio;
+
     // Se parte aquí y no en la superficie: partir en frases es una decisión de
     // cómo suena la voz, no de cómo se pinta el texto.
-    const lengua = idiomaDelDocumento ?? idiomaDeLaInterfaz;
-    const nuevosTramos: BloqueNarrable[] = [];
-    const nuevosOrigenes: number[] = [];
-    nuevos.forEach((bloque, indice) => {
-      for (const frase of enFrases(bloque.texto, lengua)) {
-        nuevosTramos.push({ texto: frase });
-        nuevosOrigenes.push(indice);
-      }
-    });
-    tramos = nuevosTramos;
-    origenes = nuevosOrigenes;
-    locator = posicion;
+    const frases = frasesDe(
+      nuevos,
+      idiomaDelDocumento ?? idiomaDeLaInterfaz,
+      opciones.corridos === true
+    );
+    tramos = frases.map((f) => ({ texto: f.dicha }));
+    origenes = frases.map((f) => f.bloque);
+    escritas = frases.map((f) => f.escrita);
+    if (!otro || estado.estado === 'parada') return;
+    if (estado.estado === 'hablando') {
+      seguirAqui(posicion);
+      return;
+    }
+    // En pausa se queda callada: al darle, empieza por lo que se mire.
+    esperando = false;
+    aplicar(parar(estado));
   },
 
   /**
@@ -405,19 +499,32 @@ export const narrador = {
   preferir(opciones: {
     interfaz?: string;
     guardada?: string | null;
-    /** De dónde sale la voz, según las preferencias. */
-    proveedor?: OrigenDeVoz;
+    /** Qué locutor lee cada idioma: la preferencia `announcer_voices` sin leer. */
+    locutores?: string;
+    /** De dónde sale la voz: la preferencia `voice_provider` sin leer. */
+    proveedor?: string;
     /** Si hay servicio de síntesis configurado. */
     hayServicio?: boolean;
   }): void {
     if (opciones.interfaz) idiomaDeLaInterfaz = opciones.interfaz;
     if (opciones.guardada !== undefined) vozGuardada = opciones.guardada;
+    if (opciones.locutores !== undefined) {
+      locutorDeCadaIdioma = leerElegidos(opciones.locutores);
+    }
 
     if (opciones.proveedor !== undefined || opciones.hayServicio !== undefined) {
-      ponerElProveedor(opciones.proveedor ?? elegido, opciones.hayServicio === true);
+      ponerElProveedor(
+        opciones.proveedor === undefined ? elegido : origenGuardado(opciones.proveedor),
+        opciones.hayServicio === true
+      );
     }
 
     ponerLaVozQueToca();
+  },
+
+  /** De qué documento es lo que se dice. */
+  get documento(): string {
+    return ultimoDocumento;
   },
 
   /** Empieza, pausa o reanuda. Es lo que hacen la tecla y el botón. */
@@ -431,23 +538,41 @@ export const narrador = {
   },
 
   parar(): void {
+    esperando = false;
     aplicar(parar(estado));
+  },
+
+  /** Qué locutor lee cada idioma, para guardarlo tras elegir uno. */
+  get locutores(): string {
+    return JSON.stringify(locutorDeCadaIdioma);
+  },
+
+  /** Vuelve a mirar qué voces hay: se instaló, se quitó o se midió alguna. */
+  async repasar(): Promise<void> {
+    const actual = proveedor as Partial<VozQueSePrepara>;
+    if (elegido !== 'neural' && elegido !== 'announcer') return;
+    await actual.preparar?.();
+    if (proveedor === actual) releer();
   },
 
   elegirVoz(id: string): void {
     // Elegir es una decisión deliberada: gana a la deducción y sobrevive a
     // cambiar de libro. Guardarla en el disco es de quien llama.
-    vozGuardada = id;
+    if (elegido === 'announcer') {
+      locutorDeCadaIdioma = { ...locutorDeCadaIdioma, [lenguaDeLectura()]: id };
+    } else {
+      vozGuardada = id;
+    }
     if (!locator) {
       estado = { ...estado, voz: id };
       return;
     }
-    aplicar(ajustar(estado, { voz: id }, tramos, locator));
+    cambiar({ voz: id }, locator);
   },
 
   cambiarVelocidad(valor: number): void {
     if (!locator) return;
-    aplicar(ajustar(estado, { velocidad: valor }, tramos, locator));
+    cambiar({ velocidad: valor }, locator);
   },
 
   /** Salta al fragmento anterior o siguiente cuando hay tramos cargados. */

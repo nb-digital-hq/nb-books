@@ -96,12 +96,110 @@ Cuando se consulta lo preparado de un alcance:
    actual**, sin hacerlo de manera automática. La síntesis consume tiempo y cómputo considerables; sobreescribir audio
    existente sin consentimiento explícito violaría el principio de control del usuario sobre sus recursos.
 4. Por ser almacenamiento derivado, el audio preparado **no viaja al exportar la biblioteca**.
+5. Al quitar un libro se borra también su audio (`Preparador::quitar_de`). Las filas caen en cascada, pero el archivo no:
+   por eso al arrancar se repasa la carpeta y se borra el de libros que ya no están, salvo con la biblioteca vacía.
 
 **Compatible se conserva; incompatible se borra solo y se avisa.** Lo preparado con otra voz o con otra revisión del
 modelo es compatible: el audio sigue sonando y sus marcas apuntan al texto, así que se conserva y se ofrece
 regenerar (punto 3). Lo preparado con una voz que el catálogo ya no tiene -una actualización la retiró- no se puede
 regenerar igual ni continuar: al arrancar se borra con su archivo
 (`Preparador::retirar_de_voces_retiradas`), y la interfaz lo dice una vez con cuántas preparaciones se fueron.
+
+## 5.3 Frases y escucha: el audiolibro que se sigue
+
+**El `<title>` de cada archivo no se dice.** No se ve en la página, pero está en el texto que sirve de coordenadas a
+notas y posiciones, y ahí se queda: la narración empieza donde empieza el `<body>`.
+
+**Se sintetiza frase a frase.** Cada fragmento (`narration_chunks`, con los párrafos del documento) se parte en
+frases (`voice/frases.rs`) y de cada una se mide cuándo empieza y cuándo acaba dentro del audio. Se guardan en
+`audio_lines` (V49) en la misma transacción que el audio, sin huecos: la suma de las frases es la duración. Las
+marcas por fragmento de `audio_marks` siguen siendo las que llevan `Locator`. Cancelar se comprueba entre frases.
+
+Nunca se estima el tiempo de una frase: o se midió, o no se ilumina. Lo preparado antes de la V49 no tiene frases;
+se escucha igual y se ofrece prepararlo de nuevo.
+
+**Por dónde se va** se guarda en `audio_listening`, una fila por edición y alcance, con el `Locator` de la frase
+que suena además del milisegundo. Una marca puede haber empezado minuto y medio antes, así que `audiobook_lines` da
+de cada frase su carácter y con él y su texto se sitúa: es lo que abren «Leer desde aquí» en el PC y «Leer aquí» en
+el teléfono. Lo que no tiene frases o no se cuenta en caracteres usa la marca. Si se vuelve a preparar con otra voz el milisegundo ya no vale: se reanuda por el `Locator`
+(ADR-004). Es independiente de la posición de lectura. Cuenta como terminado al llegar a los últimos quince
+segundos -o al último 5 % en los cortos-, y abrirlo de nuevo empieza desde el principio.
+
+**Los capítulos** salen del índice del documento, situados en la marca que los contiene, y se guardan al preparar
+en `audio_chapters` (V49): están aunque el documento no se pueda abrir, y también en el teléfono. Dos entradas que
+caen en el mismo instante se quedan en la más concreta. Lo preparado antes de la V49 los recibe al abrirlo.
+
+| Comando | Qué hace |
+|---|---|
+| `audiobooks(limit, offset)` | La estantería, con la ficha de sus libros; primero lo que se escucha |
+| `audiobook(sectionId)` | Archivo, marcas, capítulos y posición |
+| `audiobook_lines(sectionId, atMs, limit)` | Una ventana de frases alrededor de un instante |
+| `save_listening(sectionId, positionMs)` | Apunta la posición; la interfaz lo llama cada diez segundos y al pausar |
+
+**El temporizador de sueño** baja la voz durante los últimos doce segundos antes de pausar.
+
+## 5.4 El narrador en pantalla
+
+Un adorno de la voz (`src/lib/ui/narrador/`), nunca un control: es `aria-hidden`, no recibe el foco y lo que dice su
+globo ya está en el libro. Se carga con `import()` la primera vez que hace falta.
+
+| Archivo | Qué hace |
+|---|---|
+| `aspecto.ts`, `elenco.ts`, `colores.ts` | Lo que se elige y cómo se guarda en `narrator_stage` (JSON; lo que no se reconoce vuelve al valor de partida) |
+| `vida.ts` | Qué gesto toca en cada instante. Función pura del tiempo y de lo que suena |
+| `globo.ts` | Qué trozo de la frase se ve y cuántas letras |
+| `escena.ts`, `sala.ts`, `asiento.ts`, `muneco.ts`, `pixel.ts` | El dibujo, en píxeles y sin dependencias ni imágenes |
+| `nitidez.ts` | De la escena a la pantalla: escala entera y contornos alisados, para que en grande no salgan píxeles enormes |
+| `arrastre.ts` | Llevarlo a otra esquina con el ratón; con el teclado se elige en sus opciones |
+| `Narrador.svelte` | El lienzo y el globo; no sabe de dónde viene la voz |
+| `NarradorDelLector.svelte` | Le da la frase: la del narrador en vivo o el texto entre dos marcas de un audio |
+
+**De dónde sale el ritmo.** Con frases medidas (`audio_lines`) o voz que marca palabras se usa ese avance. Si no, se
+reparte la frase por lo que se calcula que dura. Es la única estimación de tiempo que hay, y solo mueve el dibujo:
+el resaltado del texto sigue la regla de 5.3.
+
+**No gasta en reposo.** Se pinta a 12 fotogramas por segundo mientras suena o se mueve; oculta la ventana no se
+pinta, y 46 segundos después de callarse deja de pedir fotogramas. Con movimiento reducido queda quieto.
+
+**No tapa el texto.** A un lado, el lector reserva su sitio en la rejilla de `.nb-lectura`. En una esquina, el texto lo
+rodea ([el hueco](reader-contracts.md#el-hueco-de-una-esquina)); una página fija no se recoloca y ahí también se reserva
+el lado. Solo «pantalla completa» lo cubre, porque es lo que se pide.
+
+## 5.5 Los locutores
+
+La cuarta forma de leer en voz alta: voces naturales y ligeras que se calculan en el equipo. Son las diecisiete del
+catálogo de NB Sound —cinco en español, ocho en inglés y cuatro en portugués—, de unos 60 MB cada una.
+
+| Pieza | Qué hace |
+| --- | --- |
+| `voice::locutores::catalogo` | Quiénes son, sus archivos con huella y sus licencias ([revisión](../legal/model-reviews.md)) |
+| `voice::locutores::{texto,numeros,fonemas,extranjero,ritmo}` | De la frase escrita a los sonidos: siglas, cifras, acento, nombres de otro idioma y enlaces entre palabras. Código propio: no se usa eSpeak NG, que es GPL |
+| `voice::locutores::libro` | Lo propio de un libro: abreviaturas, números romanos, iniciales, horas y cuentas que concuerdan («mil doscientas cincuenta personas») |
+| `voice::locutores::motor` | Ejecuta la voz, reparte las pausas, iguala el volumen y pasa a 24 kHz |
+| `voice::locutores::estilo` | Expresión, pausas y tono: la preferencia `announcer_style` |
+| `voice::locutores::Voces` | Junta a los locutores y a la voz neuronal detrás de `Sintetizador`: leer en directo, oír una muestra y preparar un audiolibro no saben cuál habla |
+| `src/lib/voz/locutores.ts`, `ui/ajustes/LocutoresDeVoz.svelte` | El proveedor de la interfaz y su pantalla |
+
+* **Cada libro lo lee alguien de su idioma.** Se elige un locutor por idioma (`announcer_voices`). Sin elección, uno
+  del mismo país, uno del mismo idioma y, en último caso, el primero instalado. La regla es la misma en
+  `Locutores::para` y en `eleccion.ts`, y se aplica por libro: una colección puede tenerlos en varios idiomas.
+* **Lo que ya bajó NB Sound no se baja otra vez.** Con la carpeta de modelos de la suite, una voz entera en la de
+  NB Sound se usa desde allí, solo leyéndola. Desde NB Books no se puede quitar.
+* **Toda voz se puede oír en Ajustes, y elegir suena.** Vale para los cuatro orígenes: `MuestraDeVoz` hace sonar una
+  cada vez y calla lo que estuviera leyendo. Un cambio en «Cómo leen» se oye cuando su preferencia ya está guardada,
+  porque el estilo lo lee el runtime. La prueba de velocidad va aparte y al final, porque mide y no suena.
+* **Se oyen antes de descargar**: `static/muestras/` lleva una grabación de cada locutor y de
+  cada voz de Kokoro, hecha con este mismo motor. La de Kokoro se usa también instalada: generarla tardaba segundos.
+* **Una palabra inglesa en un libro en español o portugués** se dice con los sonidos de ese idioma. La que existe en los
+  dos (`ingles.txt` la marca con `*` o `+`) es de aquí salvo que su vecina no lo sea, y la mayúscula decide: «Harry come
+  pan» y «Come Together». Al tocar la tabla o la regla hay que medir con libros enteros: «leer» o «invisible» caían
+  del lado inglés y ninguna prueba con títulos de canciones lo enseñaba.
+* Se carga uno a la vez, dentro del tope de memoria de la IA, y se suelta a los pocos minutos sin uso.
+* **Con qué escritura se entrenó cada voz importa.** Cuatro de las inglesas usan la genérica y no la de Estados
+  Unidos; con la otra decían unas palabras por otras. Lo recoge `Dialecto::EnGenerico`.
+
+`tests/locutores.rs` lee párrafos con las voces instaladas y comprueba que van por delante de lo que duran, que la
+velocidad y las pausas se notan y que no hay silencios de más. Necesita `NB_LOCUTORES` con la carpeta de modelos.
 
 ## 6. Lo que se descartó, y por qué
 

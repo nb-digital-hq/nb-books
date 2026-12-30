@@ -35,6 +35,23 @@ pub enum MeshCommand {
     Revoke {
         peer_id: String,
     },
+    /// Envía un mensaje de aplicación a un par en línea con el ámbito ya concedido.
+    Send {
+        peer_id: String,
+        scope: Scope,
+        body: serde_json::Value,
+    },
+    /// Retira hasta `max` mensajes recibidos; nunca bloquea el canal de control.
+    Receive {
+        #[serde(default)]
+        scopes: Option<Vec<Scope>>,
+        max: u16,
+    },
+    /// Sustituye los ámbitos de un par ya vinculado por un subconjunto de los concedidos.
+    Restrict {
+        peer_id: String,
+        scopes: Vec<Scope>,
+    },
 }
 impl std::fmt::Debug for MeshCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -48,14 +65,80 @@ pub struct Scope {
     pub app: String,
     pub capability: String,
 }
+/// Catálogo cerrado de ámbitos que NB Mesh admite en la versión 1.1.
+///
+/// Cada par concede solo un subconjunto; un ámbito fuera de esta lista se rechaza al emparejar
+/// y al recibir datos. Las apps que no incluyen un módulo simplemente no lo solicitan.
+pub const SCOPE_CATALOG: &[(&str, &str)] = &[
+    ("nb.hub", "mesh.presence"),
+    ("nb.hub", "continuity.clipboard"),
+    ("nb.hub", "continuity.files"),
+    ("nb.hub", "continuity.notifications"),
+    ("nb.hub", "continuity.media"),
+    ("nb.hub", "continuity.input"),
+    ("nb.hub", "continuity.find"),
+    ("nb.hub", "continuity.battery"),
+    ("nb.hub", "continuity.commands"),
+    ("nb.hub", "continuity.links"),
+    ("nb.hub", "continuity.dictation"),
+    ("nb.hub", "backup.relay"),
+    ("nb.hub", "models.share"),
+    ("nb.hub", "spotlight.search"),
+    ("nb.hub", "agenda.sync"),
+    ("nb.hub", "continuity.sms"),
+    ("nb.hub", "continuity.calls"),
+    ("nb.hub", "continuity.contacts"),
+    ("nb.hub", "continuity.filesystem"),
+    ("nb.hub", "continuity.system"),
+    ("nb.hub", "continuity.connectivity"),
+    ("nb.sound", "playback.remote"),
+    ("nb.sound", "library.sync"),
+    ("nb.books", "reading.sync"),
+    ("nb.selfcare", "goals.sync"),
+    ("nb.capital", "balances.read"),
+];
+/// Tamaño máximo del cuerpo JSON de un mensaje de aplicación por NB Mesh.
+pub const MAX_BODY_BYTES: usize = 48 * 1024;
 impl Scope {
-    /// Ámbito mínimo implementado: presencia de NB Hub, sin datos de otras apps.
+    /// Ámbito mínimo: presencia de NB Hub, sin datos de otras apps.
     pub fn presence() -> Self {
+        Self::new("nb.hub", "mesh.presence")
+    }
+    /// Construye un ámbito sin validarlo; usar [`Scope::known`] antes de concederlo.
+    pub fn new(app: &str, capability: &str) -> Self {
         Self {
-            app: "nb.hub".into(),
-            capability: "mesh.presence".into(),
+            app: app.into(),
+            capability: capability.into(),
         }
     }
+    /// Indica si el ámbito pertenece al catálogo cerrado de la versión.
+    pub fn known(&self) -> bool {
+        SCOPE_CATALOG
+            .iter()
+            .any(|(a, c)| *a == self.app && *c == self.capability)
+    }
+    /// Todos los ámbitos del catálogo, en orden estable.
+    pub fn catalog() -> Vec<Self> {
+        SCOPE_CATALOG.iter().map(|(a, c)| Self::new(a, c)).collect()
+    }
+    /// Valida una lista ofrecida o concedida: sin duplicados y solo del catálogo.
+    pub fn list_valid(scopes: &[Self]) -> bool {
+        scopes.len() <= SCOPE_CATALOG.len()
+            && scopes.iter().all(Self::known)
+            && scopes
+                .iter()
+                .enumerate()
+                .all(|(i, s)| !scopes[..i].contains(s))
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+/// Mensaje de aplicación recibido de un par autenticado con el ámbito concedido.
+pub struct Inbound {
+    pub peer_id: String,
+    pub scope: Scope,
+    pub body: serde_json::Value,
+    pub received_at: u64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +201,9 @@ pub enum MeshReply {
         expires_at: u64,
     },
     Ack,
+    Inbox {
+        messages: Vec<Inbound>,
+    },
     Error {
         code: String,
     },

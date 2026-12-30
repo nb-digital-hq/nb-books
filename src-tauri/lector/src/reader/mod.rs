@@ -10,6 +10,7 @@ pub mod comic;
 pub mod epub;
 pub mod locator;
 pub mod pdf;
+pub mod precedente;
 pub mod provider;
 pub mod sanitize;
 pub mod secciones;

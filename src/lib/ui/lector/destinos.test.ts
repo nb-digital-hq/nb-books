@@ -31,6 +31,7 @@ describe('los destinos contextuales', () => {
       'inicio',
       'biblioteca',
       'perfil',
+      'audiolibros',
       'estudio',
       'ajustes'
     ]);
@@ -42,6 +43,7 @@ describe('los destinos contextuales', () => {
       'inicio',
       'biblioteca',
       'perfil',
+      'audiolibros',
       'estudio',
       'ajustes'
     ]);

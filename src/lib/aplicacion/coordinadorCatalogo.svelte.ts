@@ -110,7 +110,7 @@ export function crearCoordinadorCatalogo(opciones: OpcionesCoordinadorCatalogo) 
 
   let paginaDeBiblioteca = $state(1);
   let porPaginaBiblioteca = $state(TAMANO_POR_DEFECTO);
-  let vistaBiblioteca = $state<'cuadricula' | 'mosaico' | 'lista'>('cuadricula');
+  let vistaBiblioteca = $state<'cuadricula' | 'mosaico' | 'lista' | 'librero'>('cuadricula');
   let facetasDeBiblioteca = $state<LibraryFacets | null>(null);
   let recargaDeBiblioteca = $state(0);
 
@@ -482,7 +482,7 @@ export function crearCoordinadorCatalogo(opciones: OpcionesCoordinadorCatalogo) 
     get vistaBiblioteca() {
       return vistaBiblioteca;
     },
-    set vistaBiblioteca(v: 'cuadricula' | 'mosaico' | 'lista') {
+    set vistaBiblioteca(v: 'cuadricula' | 'mosaico' | 'lista' | 'librero') {
       vistaBiblioteca = v;
     },
     get facetasDeBiblioteca() {

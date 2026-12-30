@@ -39,7 +39,7 @@ catálogo, y las que hay que respetar al sustituir un trazo:
 
 ## La lista completa
 
-Ciento diecinueve iconos alineados con el catálogo unificado de la suite NB Digital. Ninguno más, y ninguno menos: un
+Ciento veinticuatro iconos alineados con el catálogo unificado de la suite NB Digital. Ninguno más, y ninguno menos: un
 icono que no esté aquí obliga a decidir antes qué significa, y uno que sobra es un dibujo que nadie sabe dónde va.
 
 **Dónde no se repiten, y por qué importa.** Varios conceptos son vecinos y se distinguen a propósito: `lista`
@@ -57,6 +57,7 @@ son dos significados que el usuario va a confundir.
 | `biblioteca` | Todo lo que el usuario tiene |
 | `lector` | El documento abierto |
 | `estudio` | Notas, anotaciones y vocabulario |
+| `auriculares` | Escuchar audiolibros |
 | `ajustes` | Preferencias |
 | `descubrir` | Exploración y recomendaciones |
 
@@ -69,6 +70,9 @@ son dos significados que el usuario va a confundir.
 | `cerrar` | Cerrar un panel, un documento o un diálogo |
 | `atras` | Volver |
 | `adelante` | Avanzar |
+| `retroceder` | Volver unos segundos en el audio |
+| `saltar` | Adelantar unos segundos en el audio |
+| `luna` | Temporizador de sueño |
 | `arriba` | Subir, plegar |
 | `abajo` | Bajar, desplegar |
 | `izquierda` | Anterior |
@@ -83,7 +87,7 @@ son dos significados que el usuario va a confundir.
 | `comprobado` | Hecho, seleccionado |
 | `anclar` | Fijar elemento |
 | `externo` | Abrir enlace o recurso externo |
-| `sol` | Modo claro |
+| `sol` | Modo claro y lo de hoy en Estudio |
 
 ### Biblioteca
 
@@ -102,7 +106,7 @@ son dos significados que el usuario va a confundir.
 | `artista` | Intérprete o creador |
 | `serie` | Secuencia de obras |
 | `materia` | Tema o etiqueta |
-| `duplicado` | Varias copias del mismo contenido |
+| `duplicado` | Varias copias del mismo contenido; las tarjetas de estudio |
 | `noDisponible` | El archivo no está donde debería |
 | `portadaAusente` | La edición no tiene portada |
 | `progreso` | Cuánto se lleva leído |
@@ -118,6 +122,7 @@ son dos significados que el usuario va a confundir.
 | Nombre | Qué representa |
 |---|---|
 | `indice` | Tabla de contenidos |
+| `mundo` | Los nombres del libro y con quién se cruza cada uno |
 | `anotaciones` | Anotaciones del documento |
 | `nota` | Escribir una nota |
 | `resaltar` | Resaltar la selección |

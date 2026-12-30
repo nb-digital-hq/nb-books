@@ -126,3 +126,27 @@ fn el_ritmo_sale_de_las_sesiones_y_no_de_los_saltos_ni_de_los_ratos_quietos() {
     let faltan = (1.0 - 0.5) / calculado.progression_per_minute;
     assert!((faltan - 200.0).abs() < 0.5, "{faltan}");
 }
+
+#[test]
+fn un_libro_abierto_sin_leer_no_cuenta_como_lectura_lentisima() {
+    let base = base("abierto");
+    // Más de una hora con el libro delante y media línea de avance: decía «6919 h más».
+    sesion(&base, 30.0, 73.0, 0.10, 0.1002);
+    let conn = base.db.connection().expect("conexión");
+    assert_eq!(ritmo(&conn, &base.edicion).expect("consulta"), None);
+    drop(conn);
+
+    // Con lectura de verdad al lado, el rato casi parado tampoco la frena.
+    sesion(&base, 20.0, 20.0, 0.10, 0.15);
+    sesion(&base, 18.0, 30.0, 0.15, 0.225);
+    sesion(&base, 10.0, 60.0, 0.225, 0.235);
+    let conn = base.db.connection().expect("conexión");
+    let calculado = ritmo(&conn, &base.edicion)
+        .expect("consulta")
+        .expect("hay bastante");
+    assert_eq!(calculado.sessions, 2, "{calculado:?}");
+    assert!(
+        (calculado.progression_per_minute - 0.0025).abs() < 1e-6,
+        "{calculado:?}"
+    );
+}

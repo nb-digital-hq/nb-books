@@ -37,6 +37,7 @@ use super::{Absence, AiProvider, AiService, Availability, Capability, Choice, Re
 use crate::db::Database;
 use crate::error::{NbError, NbResult};
 use crate::events::{DomainEvent, EventBus};
+use crate::medidas::{Medidas, Prueba as PruebaDeVelocidad};
 use crate::monitor::{components, Monitor};
 use crate::net::{Network, Purpose};
 
@@ -64,7 +65,7 @@ pub enum EstadoDelModelo {
 /// **La licencia viaja siempre**, esté instalado o no: el criterio es que
 /// el usuario la vea antes de descargar, y un dato que solo llega al pulsar
 /// "descargar" llegaría tarde.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/bindings/", rename = "AiModel")]
 pub struct VistaDelModelo {
@@ -116,8 +117,12 @@ pub struct VistaDelModelo {
     /// Segundos por función de estudio **en este equipo**, estimados a partir de lo
     /// medido en la máquina de referencia. Nulo en un modelo que no genera. Enteros
     /// para que la vista siga siendo comparable por igualdad.
+    /// Si ya se hizo la prueba de velocidad, son los medidos.
     #[ts(type = "number | null")]
     pub estimated_seconds: Option<u32>,
+    /// La prueba de velocidad de este equipo, si ya se hizo: segundos por función en un
+    /// modelo que genera, y milisegundos por fragmento en uno de vectores.
+    pub speed: Option<PruebaDeVelocidad>,
     /// Lo que hay que saber antes de elegirlo: `EXCEEDS_MACHINE_MEMORY`,
     /// `SLOW_BUILD`, `BELOW_RECOMMENDED`, `CITES_WORSE`. Ver `catalogo::prevision`.
     ///
@@ -132,7 +137,7 @@ pub struct VistaDelModelo {
 }
 
 /// Lo que Ajustes necesita para la sección entera.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/bindings/", rename = "AiModels")]
 pub struct VistaDeModelos {
@@ -209,6 +214,10 @@ pub struct Subsistema {
     estudio_cancelado: Arc<AtomicBool>,
     /// El modelo que genera en local, para cambiarle el presupuesto.
     generativo: Arc<super::generativo::GenerativoLocal>,
+    /// Lo que tarda cada modelo en este equipo.
+    medidas: Arc<Medidas>,
+    /// Quien mide las voces: se instalan aquí y se ejecutan en `voice`.
+    voces: std::sync::OnceLock<MideVoces>,
 }
 
 /// El identificador de algo que se pueda instalar, venga del metadatos que venga.
@@ -222,9 +231,19 @@ fn instalable(id: &str) -> Option<&'static (dyn Instalable + Sync)> {
     if let Some(modelo) = catalogo::modelo(id) {
         return Some(modelo);
     }
-    (id == crate::voice::catalogo::KOKORO_82M.id)
-        .then_some(&crate::voice::catalogo::KOKORO_82M as &'static (dyn Instalable + Sync))
+    if id == crate::voice::catalogo::KOKORO_82M.id {
+        return Some(&crate::voice::catalogo::KOKORO_82M);
+    }
+    crate::voice::locutores::catalogo::locutor(id).map(|l| l as &'static (dyn Instalable + Sync))
 }
+
+/// Cuántos fragmentos se calculan en la prueba de velocidad de un modelo de vectores: el
+/// tamaño de lote con el que después trabaja.
+const FRAGMENTOS_DE_PRUEBA: usize = 4;
+
+/// Lo que mide las voces, que no son de aquí. Contesta `None` si el identificador
+/// tampoco es suyo.
+pub type MideVoces = Box<dyn Fn(&str) -> Option<NbResult<PruebaDeVelocidad>> + Send + Sync>;
 
 impl Subsistema {
     /// Detecta la máquina, registra el proveedor local y publica el estado.
@@ -258,9 +277,80 @@ impl Subsistema {
             externo: RwLock::new(None),
             estudio_cancelado,
             generativo,
+            medidas: Medidas::en_memoria(),
+            voces: std::sync::OnceLock::new(),
         };
         subsistema.publicar_estado();
         subsistema
+    }
+
+    /// Con las medidas guardadas de este equipo.
+    #[must_use]
+    pub fn con_medidas(mut self, medidas: Arc<Medidas>) -> Self {
+        self.medidas = medidas;
+        self
+    }
+
+    /// Dice quién mide las voces. Solo cuenta la primera vez.
+    pub fn medir_voces_con(&self, medir: MideVoces) {
+        let _ = self.voces.set(medir);
+    }
+
+    /// Ejecuta la prueba de velocidad de un modelo instalado, sea de IA o de voz, y la
+    /// guarda.
+    ///
+    /// # Errors
+    ///
+    /// - [`NbError::DocumentNotFound`] si el identificador no es de ningún catálogo.
+    /// - [`NbError::ComponentUnavailable`] si no está instalado o no cabe en el tope de
+    ///   memoria.
+    /// - Los de ejecutarlo.
+    pub fn medir(&self, id: &str) -> NbResult<PruebaDeVelocidad> {
+        let Some(modelo) = catalogo::modelo(id) else {
+            return self
+                .voces
+                .get()
+                .and_then(|medir| medir(id))
+                .unwrap_or(Err(NbError::DocumentNotFound));
+        };
+        if !instalacion::instalado(&self.modelos, modelo) {
+            return Err(NbError::ComponentUnavailable);
+        }
+        let valor = if modelo.genera() {
+            self.generativo.medir(modelo)?
+        } else {
+            let textos = vec![super::generativo::TEXTO_DE_PRUEBA.to_owned(); FRAGMENTOS_DE_PRUEBA];
+            // La primera pasada carga el modelo: no cuenta.
+            self.residente.vectores(&textos)?;
+            let reloj = std::time::Instant::now();
+            self.residente.vectores(&textos)?;
+            #[allow(clippy::cast_precision_loss)]
+            let por_fragmento = reloj.elapsed().as_secs_f32() * 1_000.0 / textos.len() as f32;
+            por_fragmento
+        };
+        self.medidas.apuntar(modelo.id, modelo.revision, valor);
+        tracing::info!(
+            modelo = modelo.id,
+            valor,
+            "prueba de velocidad de un modelo"
+        );
+        self.medidas
+            .de(modelo.id, modelo.revision)
+            .ok_or(NbError::Internal)
+    }
+
+    /// Segundos por función de estudio en este equipo: los medidos si se midió, y si no
+    /// los que se estiman de la máquina de referencia.
+    fn segundos_de(&self, modelo: &catalogo::Modelo) -> Option<u32> {
+        let medidos = self
+            .medidas
+            .de(modelo.id, modelo.revision)
+            .filter(|_| modelo.genera())
+            .map(|p| p.value);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        medidos
+            .or_else(|| self.generativo.prevision(modelo).minutos.map(|m| m * 60.0))
+            .map(|s| s.round() as u32)
     }
 
     /// Vuelve a calcular el estado del componente y lo publica.
@@ -352,8 +442,8 @@ impl Subsistema {
                     needs_cores: u32::try_from(modelo.equipo_recomendado.nucleos)
                         .unwrap_or(u32::MAX),
                     slow_build: modelo.genera() && !super::generativo::motor_rapido(),
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    estimated_seconds: prevision.minutos.map(|m| (m * 60.0).round() as u32),
+                    estimated_seconds: self.segundos_de(modelo),
+                    speed: self.medidas.de(modelo.id, modelo.revision),
                     warnings: prevision.avisos.iter().map(|a| (*a).to_owned()).collect(),
                     suggested_limit_mb: (!modelo::cabe(modelo, presupuesto))
                         .then(|| tope_que_cabe(modelo, presupuesto))
@@ -477,6 +567,14 @@ impl Subsistema {
             },
         );
 
+        // La prueba de velocidad, una vez y aquí: es cuando la persona está pendiente del
+        // modelo, y así ninguna pantalla tiene que medir al abrirse. Que falle —no cabe en
+        // el tope de memoria, por ejemplo— no estropea lo instalado.
+        if resultado == Ok(Instalacion::Instalado) {
+            if let Err(error) = self.medir(modelo.id()) {
+                tracing::info!(code = error.code(), "no se pudo medir el modelo instalado");
+            }
+        }
         *self.en_curso.lock().unwrap_or_else(|p| p.into_inner()) = None;
 
         let (outcome, host, reason_code) = match resultado {
@@ -1002,11 +1100,9 @@ impl Subsistema {
             Vec::new()
         };
         let prevision = local.then(|| self.generativo.prevision(self.generativo.elegido()));
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let estimated_seconds = prevision
-            .as_ref()
-            .and_then(|p| p.minutos)
-            .map(|m| (m * 60.0).round() as u32);
+        let estimated_seconds = local
+            .then(|| self.segundos_de(self.generativo.elegido()))
+            .flatten();
         let warnings = prevision
             .map(|p| p.avisos.iter().map(|a| (*a).to_owned()).collect())
             .unwrap_or_default();

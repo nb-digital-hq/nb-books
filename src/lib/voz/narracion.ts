@@ -84,6 +84,9 @@ export function narracionInicial(): EstadoDeNarracion {
 /** El texto de un bloque, tal y como se manda a decir. */
 export interface BloqueNarrable {
   texto: string;
+  /** En una página fija, lo alto que es su letra y dónde empieza. */
+  alto?: number;
+  arriba?: number;
 }
 
 function tramoDe(

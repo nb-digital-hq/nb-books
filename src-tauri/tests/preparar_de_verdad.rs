@@ -20,7 +20,9 @@
 //! ```
 //!
 //! **Nada del libro sale de aquí**: se imprimen cifras, no títulos, rutas ni texto.
-//! El audio se escribe en un directorio temporal y se borra al terminar.
+//! El audio se escribe en un directorio temporal y se borra al terminar. Con
+//! `NB_AUDIO_DESTINO=<carpeta>` se deja allí con los tiempos de cada frase, para
+//! comprobar de oído o con `ffmpeg` que cada una se ilumina cuando suena.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -130,7 +132,7 @@ fn un_capitulo_real_se_prepara_entero_con_la_voz_real() {
         ),
     );
     let preparador = Preparador::nuevo(
-        db,
+        db.clone(),
         Arc::new(UnEpub(epub)),
         Arc::clone(&voz) as Arc<dyn Sintetizador>,
         &rutas,
@@ -177,6 +179,26 @@ fn un_capitulo_real_se_prepara_entero_con_la_voz_real() {
         "se dijo a medias: {segundos:.0} s para unos {esperado:.0}"
     );
     assert!(Path::new(&preparado.path).is_file());
+
+    // Las frases que se iluminan: seguidas, sin huecos y hasta el final del audio.
+    let conn = db.connection().expect("conexión");
+    let seccion: String = conn
+        .query_row("SELECT id FROM audio_sections", [], |f| f.get(0))
+        .expect("la sección");
+    let frases = nb_books_lib::voice::escucha::lineas(&conn, &seccion, 0, 500).expect("frases");
+    assert!(frases.len() > 3, "solo {} frases", frases.len());
+    assert_eq!(frases[0].start_ms, 0);
+    for par in frases.windows(2) {
+        assert_eq!(par[0].end_ms, par[1].start_ms, "un hueco entre dos frases");
+    }
+    assert_eq!(frases.last().map(|f| f.end_ms), Some(preparado.duration_ms));
+    let dichos: usize = frases.iter().map(|f| f.text.chars().count()).sum();
+    assert!(dichos * 10 > caracteres * 9, "se perdió texto: {dichos}");
+    if let Some(carpeta) = std::env::var_os("NB_AUDIO_DESTINO").map(PathBuf::from) {
+        std::fs::copy(&preparado.path, carpeta.join("capitulo.ogg")).expect("copia del audio");
+        let tiempos = serde_json::to_string(&frases).expect("tiempos");
+        std::fs::write(carpeta.join("frases.json"), tiempos).expect("tiempos en disco");
+    }
 
     let _ = std::fs::remove_dir_all(&destino);
 }

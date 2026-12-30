@@ -118,6 +118,13 @@ const MIGRACIONES: &[(u32, &str)] = &[
         48,
         include_str!("../migrations/V48__retirar_acento_individual.sql"),
     ),
+    (49, include_str!("../migrations/V49__frases_y_escucha.sql")),
+    (50, include_str!("../migrations/V50__nombres_del_libro.sql")),
+    (51, include_str!("../migrations/V51__largo_en_la_ficha.sql")),
+    (
+        52,
+        include_str!("../migrations/V52__materias_separadas.sql"),
+    ),
 ];
 
 struct Temporal(PathBuf);

@@ -91,6 +91,18 @@ pub struct Locations {
     pub position: Option<u32>,
 }
 
+/// Cuánto se lleva leído en un documento de páginas fijas, de 0 a 1.
+///
+/// En la última ya no queda nada por delante: es 1. Contando solo lo que se deja atrás, un
+/// PDF o un cómic de menos de cien páginas no llegaba nunca a terminado.
+#[must_use]
+pub(crate) fn avance_de_pagina(pagina: u16, paginas: u16) -> f64 {
+    if pagina >= paginas {
+        return 1.0;
+    }
+    f64::from(pagina.saturating_sub(1)) / f64::from(paginas)
+}
+
 /// Cita textual con su contexto.
 ///
 /// No es decorativo: es la vía de reanclaje cuando el documento cambia de
@@ -362,6 +374,19 @@ mod tests {
     /// **Criterio de aceptación.** Serializar y volver a leer no puede
     /// perder ni alterar nada: un locator que cambia al guardarse es una
     /// anotación que se mueve sola.
+    #[test]
+    fn en_la_ultima_pagina_esta_todo_leido() {
+        assert!(avance_de_pagina(1, 25).abs() < f64::EPSILON);
+        assert!((avance_de_pagina(24, 25) - 0.92).abs() < 1e-9);
+        assert!((avance_de_pagina(25, 25) - 1.0).abs() < f64::EPSILON);
+        assert!((avance_de_pagina(1, 1) - 1.0).abs() < f64::EPSILON);
+        for n in [2_u16, 11, 99, 640] {
+            for p in 1..n {
+                assert!(avance_de_pagina(p, n) < avance_de_pagina(p + 1, n));
+            }
+        }
+    }
+
     #[test]
     fn un_locator_completo_sobrevive_a_la_ida_y_vuelta() {
         let original = locator();

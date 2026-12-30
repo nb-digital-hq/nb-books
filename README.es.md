@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licencia: Apache 2.0" src="https://img.shields.io/badge/licencia-Apache%202.0-blue.svg"></a>
-  <img alt="Versión 1.0" src="https://img.shields.io/badge/versi%C3%B3n-1.0-informational.svg">
+  <img alt="Versión 1.1" src="https://img.shields.io/badge/versi%C3%B3n-1.1-informational.svg">
   <img alt="Plataformas: Linux, Windows, macOS" src="https://img.shields.io/badge/plataformas-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg">
   <img alt="Rust y Tauri 2" src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-runtime-orange.svg">
   <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte%205-interfaz-ff3e00.svg">
@@ -50,16 +50,20 @@ entre esas herramientas en lugar de competir con cada una función por función:
 | Área | Qué ofrece |
 |---|---|
 | **Lectura** | EPUB, PDF y cómics (CBZ) en un mismo lector; modos paginado y continuo; vista dividida; modo inmersivo; tipografía por libro; índice y "dónde estoy" para lectores de pantalla |
-| **Biblioteca** | Carpetas referenciadas, identidad por contenido (un archivo movido o renombrado sigue siendo la misma obra), duplicados, estanterías, colecciones, autores, series, materias y etiquetas |
+| **Biblioteca** | Carpetas referenciadas, identidad por contenido (un archivo movido o renombrado sigue siendo la misma obra), duplicados, estanterías, colecciones, series, materias y etiquetas; cada autor tiene su página con sus series, colecciones y libros; un librero con tus libros de lomo en baldas de madera |
 | **Metadatos** | Metadatos internos de EPUB, importación de bibliotecas de Calibre, consulta opcional de portadas y metadatos en línea (con consentimiento) |
 | **Anotaciones** | Resaltados, subrayados, trazos, marcadores y notas, anclados con localizadores independientes de la paginación; exportación de anotaciones |
-| **Estudio** | Notas propias enlazadas con retroenlaces, tableros de notas por columnas, vocabulario guardado y sincronizado, repaso espaciado |
+| **Estudio** | Hoy, con las tarjetas que tocan y un repaso que se lleva con el teclado; retos hechos con lo que has marcado, sin IA; tarjetas propias, notas enlazadas con retroenlaces, tableros de notas, vocabulario de lo que consultas y repaso espaciado |
+| **Quién es quién** | Los nombres que se repiten en un libro, dónde sale cada uno y con quién comparte pasajes, solo hasta donde has leído y sin IA |
+| **Tu lectura** | Tu historial del mes, a qué horas lees, los libros y autores con más tiempo y tu año en libros, que puedes guardar como imagen |
 | **Búsqueda** | Texto completo en toda la biblioteca y dentro de un documento; búsqueda semántica opcional con un modelo local |
 | **Consulta** | Enciclopedia y traducción en línea cuando lo autorizas |
-| **Lectura en voz alta** | Voces del sistema por Speech Dispatcher, una voz neuronal local y audio preparado por adelantado para libros enteros |
+| **Lectura en voz alta** | Diecisiete locutores naturales en español, inglés y portugués que funcionan en tu equipo, las voces del sistema, Kokoro o tu propio servicio; la frase que suena se ilumina; cada voz se puede oír antes de descargarla |
+| **Narrador en pantalla** | Un personaje en pixel art que te lee, al lado del libro, a pantalla completa o en una esquina con el texto rodeándolo; ocho personajes, seis salas y cinco asientos |
+| **Audiolibros** | Prepara un capítulo o un libro entero y escúchalo con el texto siguiendo a la voz, capítulos, velocidad y temporizador de sueño, mientras exploras o estudias |
 | **IA local (opcional)** | Modelos de embeddings y generativos que corren en tu CPU, descargados solo si los pides; proveedores externos solo si los configuras |
-| **Interfaz** | Diseño Material 3, temas claros y oscuros con un tema papel de bajo contraste, español, inglés y portugués, navegación completa por teclado |
-| **Teléfono** | App acompañante opcional, NB Books Mobile: eliges qué libros llegan al teléfono, los lees y anotas allí y todo se sincroniza por tu red local; el teléfono también puede ser el mando del lector |
+| **Interfaz** | Material 3 en tres lenguajes de diseño (Tonal, Suave y Nítido) y los 100 temas de la suite, claros, oscuros y de papel; español, inglés y portugués; navegación completa por teclado |
+| **Teléfono** | App acompañante opcional, NB Books Mobile: eliges qué libros y audiolibros llegan al teléfono, los lees, escuchas y anotas allí y todo se sincroniza por tu red local; el teléfono también puede ser el mando del lector |
 | **Portabilidad** | Exportación e importación del estado completo de la biblioteca; copias automáticas configurables (integrables con NB Hub); paquete de diagnóstico redactado por diseño |
 
 ## Garantías de privacidad
@@ -94,26 +98,34 @@ Más detalle en [docs/architecture](docs/architecture/README.md).
 
 [![Un recorrido breve por NB Books](docs/assets/screenshots/es/demo-poster.webp)](docs/assets/video/nb-books-demo-es.mp4)
 
-*Un recorrido breve hecho solo con capturas reales de la aplicación ([MP4](docs/assets/video/nb-books-demo-es.mp4)).*
+*Un recorrido breve, grabado en la propia aplicación a 60 fps ([MP4](docs/assets/video/nb-books-demo-es.mp4)).*
 
-| Inicio | Biblioteca | Lector |
+| Inicio | Biblioteca | Librero |
 |---|---|---|
-| ![Inicio: el libro en curso, la lectura de hoy y qué seguir leyendo](docs/assets/screenshots/es/inicio.webp) | ![Biblioteca: portadas en cuadrícula, filtros y la ficha de un libro](docs/assets/screenshots/es/biblioteca.webp) | ![Lector: el índice y el mapa del libro junto al texto](docs/assets/screenshots/es/lector.webp) |
+| ![Inicio: el libro en curso, tu lectura y qué seguir leyendo](docs/assets/screenshots/es/inicio.webp) | ![Biblioteca: portadas en cuadrícula, filtros y la ficha de un libro](docs/assets/screenshots/es/biblioteca.webp) | ![Librero: los libros de lomo en baldas de madera](docs/assets/screenshots/es/librero.webp) |
+
+| Lector | Narrador en pantalla | Audiolibros |
+|---|---|---|
+| ![Lector: el índice y el mapa del libro junto al texto](docs/assets/screenshots/es/lector.webp) | ![Un personaje lee el libro desde una esquina, con el texto rodeándolo](docs/assets/screenshots/es/narrador.webp) | ![Un audiolibro sonando: el narrador y el texto siguiendo a la voz](docs/assets/screenshots/es/audiolibros.webp) |
+
+| Quién es quién | Estudio | Tu año |
+|---|---|---|
+| ![Quién es quién: los personajes del libro y con quién comparten pasajes](docs/assets/screenshots/es/quien-es-quien.webp) | ![Estudio: las tarjetas de hoy, los retos y tu avance](docs/assets/screenshots/es/estudio.webp) | ![Tu año en libros: cada día que leíste, en un calendario](docs/assets/screenshots/es/tu-anio.webp) |
 
 | Vista dividida | Búsqueda en el texto | Cómics y PDF |
 |---|---|---|
 | ![Dos libros a la vez](docs/assets/screenshots/es/vista-dividida.webp) | ![Buscar dentro de todos los libros, sin conexión](docs/assets/screenshots/es/busqueda.webp) | ![Un cómic abierto en el lector](docs/assets/screenshots/es/comics.webp) |
 
-| Estudio | Lectura inmersiva | Temas |
+| Lectura inmersiva | Temas | Voces |
 |---|---|---|
-| ![Estudio: notas, anotaciones, vocabulario, tarjetas y tableros](docs/assets/screenshots/es/estudio.webp) | ![Solo el texto, sin la interfaz](docs/assets/screenshots/es/inmersiva.webp) | ![Apariencia: lenguajes de diseño y temas](docs/assets/screenshots/es/temas.webp) |
+| ![Solo el texto, sin la interfaz](docs/assets/screenshots/es/inmersiva.webp) | ![Apariencia: lenguajes de diseño y temas](docs/assets/screenshots/es/temas.webp) | ![Ajustes: locutores que puedes oír antes de elegirlos](docs/assets/screenshots/es/ajustes.webp) |
 
-| Tu lectura | Ajustes |
-|---|---|
-| ![Tu lectura: el perfil local y la actividad lectora](docs/assets/screenshots/es/tu-lectura.webp) | ![Ajustes: almacenamiento, exportación y borrado de tus datos](docs/assets/screenshots/es/ajustes.webp) |
+| Tu lectura |
+|---|
+| ![Tu lectura: el perfil local y la actividad lectora](docs/assets/screenshots/es/tu-lectura.webp) |
 
-La biblioteca de estas imágenes son obras de dominio público: diez clásicos en las ediciones de Project Gutenberg y
-*Little Nemo in Slumberland* (1905), de Winsor McCay, tomado de Wikimedia Commons.
+La biblioteca de estas imágenes son obras de dominio público en las ediciones de Project Gutenberg y *Starlight
+Harbor*, un cómic dibujado para esta demostración. El perfil es ficticio.
 
 ## Instalación rápida
 

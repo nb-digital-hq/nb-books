@@ -30,7 +30,7 @@ use ts_rs::TS;
 
 pub use control::Puente;
 pub use emparejamiento::Qr;
-pub use repositorio::{Seleccion, Telefono};
+pub use repositorio::{PosicionDeTelefono, Seleccion, Telefono};
 
 use crate::db::Database;
 use crate::error::{NbError, NbResult};

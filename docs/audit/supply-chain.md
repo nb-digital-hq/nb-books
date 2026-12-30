@@ -50,7 +50,6 @@ documento propio.
 | `paste` sin mantenimiento | `candle` (`gemm`, `pulp`) y `tokenizers` | Macro de compilación, sin código en ejecución; no hay versión sin ella |
 | `zvariant`, `zvariant_derive` y `zbus_names` sin mantenimiento | `zbus`, vía el llavero y Speech Dispatcher | No son dependencias directas; no hay versión a la que saltar |
 | `chrono` sin mantenimiento (RustSec) | `pdfium-render`, fechas de los metadatos del PDF | No es una vulnerabilidad; `pdfium-render` no ofrece versión sin él |
-| `curve25519-dalek` 4.1.3 (`RUSTSEC-2026-0620`, backend AVX-512) | `ed25519-dalek` 2.2.0 en `nb-capability` | En 4.0.0–4.1.3 solo afecta compilaciones `nightly` con `avx512ifma`/`avx512vl`; se compila con Rust estable y `ed25519-dalek` fija `^4` |
 
 No se fuerzan versiones por debajo de un marco de trabajo (`[patch]` en Cargo, `overrides` en pnpm): cambiaría un
 riesgo conocido por uno desconocido.

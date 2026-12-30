@@ -188,6 +188,17 @@ pub struct ReaderCapabilities {
     pub text_extraction: bool,
 }
 
+/// Un fragmento para decirlo en voz alta. Ver [`DocumentProvider::narration_chunks`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct FragmentoNarrable {
+    pub locator: Locator,
+    pub texto: String,
+    /// Dónde empieza cada bloque dentro del texto, en caracteres.
+    pub bloques: Vec<usize>,
+    /// Si el propio fragmento empieza un bloque.
+    pub abre: bool,
+}
+
 /// Lo que el lector le pide a un documento, sea del formato que sea.
 pub trait DocumentProvider: Send + Sync {
     /// Tipo de medio que este proveedor sirve.
@@ -266,6 +277,32 @@ pub trait DocumentProvider: Send + Sync {
         Err(NbError::FormatUnsupported)
     }
 
+    /// Los mismos fragmentos que [`Self::text_chunks`], con dónde empieza cada
+    /// bloque —un párrafo, un título— dentro de cada uno, en caracteres.
+    ///
+    /// Lo necesita la voz: un título no acaba en punto, y sin saber que es un
+    /// bloque aparte se diría pegado al párrafo que le sigue. Un formato que no
+    /// conoce sus bloques los deduce de las líneas en blanco.
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Self::text_chunks`].
+    fn narration_chunks(&self, max_chars: usize) -> NbResult<Vec<FragmentoNarrable>> {
+        Ok(self
+            .text_chunks(max_chars)?
+            .into_iter()
+            .map(|(locator, texto)| {
+                let caracteres: Vec<char> = texto.chars().collect();
+                FragmentoNarrable {
+                    bloques: super::segmentos::fronteras_por_linea_en_blanco(&caracteres),
+                    abre: true,
+                    locator,
+                    texto,
+                }
+            })
+            .collect())
+    }
+
     /// Tamaño intrínseco de la página que se pinta en esta posición.
     ///
     /// Hace falta **antes** de tener la imagen, para reservar el hueco y no dar
@@ -326,7 +363,26 @@ pub trait DocumentProvider: Send + Sync {
     ///
     /// - [`NbError::FormatUnsupported`] si el formato no tiene texto.
     /// - [`NbError::DocumentNotFound`] si la cita no aparece en el documento.
-    fn locator_for_quote(&self, _quote: &str, _hint: Option<f64>) -> NbResult<Locator> {
+    fn locator_for_quote(&self, quote: &str, hint: Option<f64>) -> NbResult<Locator> {
+        self.locator_for_selection(quote, hint, "")
+    }
+
+    /// Como [`Self::locator_for_quote`], sabiendo además qué texto va justo antes de
+    /// lo seleccionado.
+    ///
+    /// Es lo que distingue dos apariciones de una palabra corta en la misma página:
+    /// `hint` dice por dónde se lee, no dónde se seleccionó, y con ella sola un «con»
+    /// resaltado a media página acababa dentro del primer «encontró».
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Self::locator_for_quote`].
+    fn locator_for_selection(
+        &self,
+        _quote: &str,
+        _hint: Option<f64>,
+        _before: &str,
+    ) -> NbResult<Locator> {
         Err(NbError::FormatUnsupported)
     }
 

@@ -14,7 +14,8 @@
   accesibilidad esa diferencia se paga entera.
 -->
 <script lang="ts">
-  import { idioma, textos } from '$lib/i18n';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import type { DeclaracionDeVoz, VozDisponible } from '$lib/voz/contrato';
   import { catalogoLegible } from '$lib/voz/eleccion';
   import { type EstadoDeNarracion, VELOCIDADES } from '$lib/voz/narracion';
@@ -41,6 +42,8 @@
     alParar: () => void;
     alElegirVoz: (id: string) => void;
     alCambiarVelocidad: (valor: number) => void;
+    /** Va a Ajustes, donde se elige de dónde sale la voz. */
+    alElegirOrigen?: () => void;
     /** Textos. Anulación, no fuente: el diccionario manda. */
     etiquetas?: Readonly<Record<string, string>>;
   }
@@ -54,10 +57,14 @@
     alParar,
     alElegirVoz,
     alCambiarVelocidad,
+    alElegirOrigen,
     etiquetas
   }: Props = $props();
 
-  const t = $derived({ ...textos().voz, ...etiquetas } as Record<string, string>);
+  const t = $derived({ ...TEXTOS_DE_PANELES[idioma()].voz, ...etiquetas } as Record<
+    string,
+    string
+  >);
   const texto = (clave: string): string => t[clave] ?? clave;
 
   const hablando = $derived(narracion.estado === 'hablando');
@@ -67,11 +74,12 @@
 
   /*
    * La voz remota **sí pausa**. El proveedor local corta y vuelve a empezar el
-   * tramo, porque la síntesis del sistema no expone pausa; lo remoto es un
-   * archivo de audio, así que pausar es pausar y reanudar sigue por donde iba.
+   * tramo, porque la síntesis del sistema no expone pausa; lo remoto y lo que se
+   * calcula aquí es un archivo de audio, así que pausar es pausar.
    * El botón lo dice, porque no es lo mismo y quien lo pulsa lo nota.
    */
-  const pausaDeVerdad = $derived(desdeFuera);
+  const enEsteEquipo = $derived(declaracion.id === 'locutores' || declaracion.id === 'neuronal');
+  const pausaDeVerdad = $derived(desdeFuera || enEsteEquipo);
 
   /*
    * El catálogo, con el idioma en la lengua de quien mira y ordenado por él.
@@ -83,11 +91,17 @@
    * de la voz es el del idioma **en inglés** y el orden era el suyo.
    */
   const opcionesDeVoz = $derived(
-    catalogoLegible(voces, idioma()).map((v) => [v.id, v.etiqueta] as const)
+    catalogoLegible(voces, idioma(), enEsteEquipo).map((v) => [v.id, v.etiqueta] as const)
   );
 
   const opcionesDeVelocidad = $derived(
-    VELOCIDADES.map((valor) => [String(valor), `${valor}x`] as const)
+    VELOCIDADES.map(
+      (valor) =>
+        [
+          String(valor),
+          `${new Intl.NumberFormat(idioma(), { maximumFractionDigits: 2 }).format(valor)}x`
+        ] as const
+    )
   );
 
   /**
@@ -196,7 +210,13 @@
       Ajustes tal y como el servicio la llame; un desplegable con nombres
       inventados sería peor que ninguno.
     -->
-    <p class="nb-nota">{texto(desdeFuera ? 'remota' : 'local')}</p>
+    <p class="nb-nota">{texto(desdeFuera ? 'remota' : enEsteEquipo ? 'aqui' : 'local')}</p>
+  {/if}
+  {#if alElegirOrigen}
+    <button type="button" class="nb-boton" onclick={alElegirOrigen}>
+      <Icon nombre="voz" />
+      {texto('elegirOrigen')}
+    </button>
   {/if}
 </div>
 
@@ -205,6 +225,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--nb-space-3);
+    padding-block-end: var(--nb-space-3);
   }
 
   .nb-controles {

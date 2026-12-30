@@ -32,6 +32,13 @@
 /** Qué clase de cosa se está contando. */
 export type ClaseDeNotificacion = 'exito' | 'error' | 'informacion';
 
+/** Un botón dentro de un aviso. Es un ofrecimiento: no pulsarlo no cambia nada. */
+export interface AccionDeAviso {
+  /** El rótulo del botón, ya traducido. */
+  texto: string;
+  hacer: () => void;
+}
+
 /** Una notificación viva. */
 export interface Notificacion {
   id: number;
@@ -45,6 +52,8 @@ export interface Notificacion {
    * palabras y el detalle dice qué fue, para poder buscarlo o contarlo.
    */
   detalle?: string;
+  /** Lo que se puede hacer desde el aviso, si hay algo. */
+  accion?: AccionDeAviso;
   /** Cuántas veces ha llegado la misma. Uno significa una. */
   veces: number;
   /** Momento en que entró, en milisegundos del reloj monótono de la interfaz. */
@@ -79,11 +88,15 @@ export const DURACION: Readonly<Record<ClaseDeNotificacion, number | null>> = {
   error: 15000
 };
 
+/** Lo que dura un aviso con botón: hay que leerlo, decidir y llegar a él. */
+export const DURACION_CON_ACCION = 12000;
+
 /** Lo que hace falta para crear una notificación. El resto lo pone la cola. */
 export interface PeticionDeAviso {
   clase: ClaseDeNotificacion;
   mensaje: string;
   detalle?: string;
+  accion?: AccionDeAviso;
 }
 
 /**
@@ -107,7 +120,9 @@ export function encolar(
   if (igual >= 0) {
     const repetida = cola[igual] as Notificacion;
     return cola.map((n, i) =>
-      i === igual ? { ...repetida, veces: repetida.veces + 1, desde: ahora } : n
+      i === igual
+        ? { ...repetida, accion: peticion.accion, veces: repetida.veces + 1, desde: ahora }
+        : n
     );
   }
 
@@ -144,7 +159,7 @@ export function descartar(cola: readonly Notificacion[], id: number): Notificaci
  */
 export function caducar(cola: readonly Notificacion[], ahora: number): Notificacion[] {
   return cola.filter((n) => {
-    const duracion = DURACION[n.clase];
+    const duracion = n.accion ? DURACION_CON_ACCION : DURACION[n.clase];
     return duracion === null || ahora - n.desde < duracion;
   });
 }

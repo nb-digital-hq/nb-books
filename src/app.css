@@ -279,6 +279,9 @@
   --nb-borde-control: 1px solid var(--m3c-outline-variant);
   --nb-borde-flotante: 1px solid var(--m3c-outline-variant);
   --nb-sombra-tarjeta: none;
+  /* El color de una pieza grande con texto normal encima. Sale del acento y no de
+     `primary-container`, que en los temas monocromos es casi negro. */
+  --nb-velo: color-mix(in srgb, var(--m3c-primary) 16%, var(--m3c-surface-container));
   --nb-sombra-flotante: var(--m3-elevation-2);
   --nb-sombra-dialogo: var(--m3-elevation-3);
 
@@ -289,6 +292,12 @@
   --nb-fila-tarjeta: 14.5rem;
 
   color-scheme: dark light;
+}
+
+/* La luz y la sombra de los muebles dibujados. No son del tema: la madera es la misma en todos. */
+:root {
+  --nb-librero-luz: #fff6e2;
+  --nb-librero-sombra: #0a0604;
 }
 
 /* ------------------------------------------------------------------ *

@@ -91,7 +91,9 @@ export function elegirVoz(
  */
 export function catalogoLegible(
   voces: readonly VozDisponible[],
-  idiomaDeLaInterfaz: string
+  idiomaDeLaInterfaz: string,
+  /** Con nombre propio delante, para las que lo tienen: varias comparten idioma. */
+  conNombre = false
 ): { id: string; etiqueta: string }[] {
   let nombreDe: (etiqueta: string) => string;
   try {
@@ -110,7 +112,17 @@ export function catalogoLegible(
       } catch {
         // Una etiqueta que no es BCP-47 hace saltar a `Intl`. Se queda el código.
       }
-      return { id: voz.id, etiqueta: nombre };
+      return { id: voz.id, etiqueta: conNombre ? `${voz.nombre} · ${nombre}` : nombre };
     })
     .sort((a, b) => comparador.compare(a.etiqueta, b.etiqueta));
+}
+
+/** Qué locutor lee cada idioma: la preferencia `announcer_voices`. */
+export function leerElegidos(guardado: string): Record<string, string> {
+  try {
+    const leido: unknown = JSON.parse(guardado);
+    return leido && typeof leido === 'object' ? (leido as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
 }

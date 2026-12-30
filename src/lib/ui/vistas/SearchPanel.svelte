@@ -394,10 +394,10 @@
           <button type="button" disabled={!hit.fileId} onclick={() => alAbrirEdicion?.(hit.fileId)}>
             <Icon nombre="biblioteca" tamano={18} />
             <span class="nb-pasaje">
-              <span class="nb-fragmento">{hit.title}</span>
+              <span class="nb-fragmento nb-titulo-de-obra">{hit.title}</span>
               {#if hit.authors}
                 <!-- Quién la firma: sin esto, tres "Cervantes" no se distinguían. -->
-                <span class="nb-pasaje-obra">{hit.authors}</span>
+                <span class="nb-autor-de-obra">{hit.authors}</span>
               {/if}
             </span>
             {#if !hit.fileId}
@@ -607,6 +607,15 @@
 
   .nb-pasaje-otras {
     font-weight: 400;
+  }
+
+  .nb-titulo-de-obra {
+    font-weight: 600;
+  }
+
+  .nb-autor-de-obra {
+    font-size: var(--nb-text-xs);
+    color: var(--m3c-on-surface-variant);
   }
 
   .nb-fragmento-de-libro mark {

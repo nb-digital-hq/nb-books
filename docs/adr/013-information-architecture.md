@@ -8,7 +8,10 @@
 **Estado:** Aceptado
 **Enmendado:** 2026-09-12: las recomendaciones de Inicio pasan de deterministas a reproducibles. Ver
 [la enmienda](#enmienda-del-2026-09-12-recomendaciones-reproducibles). 2026-11-15: se retira el destino Cursos; ver
-[la segunda enmienda](#enmienda-del-2026-11-15-sin-destino-cursos).
+[la segunda enmienda](#enmienda-del-2026-11-15-sin-destino-cursos). 2026-12-28: Audiolibros pasa a ser un destino; ver
+[la tercera enmienda](#enmienda-del-2026-12-28-audiolibros-es-un-destino). 2026-12-28: Estudio empieza por Hoy; ver
+[la cuarta enmienda](#enmienda-del-2026-12-28-estudio-empieza-por-hoy).
+2026-12-28: Quién es quién y Tu año; ver [la quinta enmienda](#enmienda-del-2026-12-28-quién-es-quién-y-tu-año).
 
 Continúa [ADR-012](012-ui-paradigm.md), que decidió **la forma** de la interfaz. Este decide **su
 contenido**: qué destinos existen, qué vive en cada uno y qué no es un destino. Se apoya en
@@ -232,3 +235,72 @@ Ajustes, de los que Lector y Descubrir son contextuales.
 
 **Por qué.** Un destino que ninguna instalación puede llegar a mostrar es código y documentación sin función, y la
 regla 5 de este ADR ya exige no anunciar lo que la persona no tiene.
+
+## Enmienda del 2026-12-28: Audiolibros es un destino
+
+**Qué cambia.** Se añade el destino **Audiolibros**, siempre visible, en el grupo Experiencias junto a Estudio. La
+regla 4 se precisa: la **lectura en voz alta** de lo que se tiene abierto sigue siendo transversal y no es un
+destino; escuchar un **audiolibro preparado**, sí.
+
+**Por qué, con el criterio de este ADR.** Un audiolibro preparado cumple las tres condiciones que la lectura en
+voz alta no cumplía:
+
+1. **Se permanece en él.** Se escucha durante horas, a menudo sin mirar la pantalla y sin el libro abierto.
+2. **Tiene estado propio que sobrevive**: por dónde se va escuchando, que no es por dónde se va leyendo.
+3. **No es propiedad de otro destino.** Lo preparado se escucha aunque el archivo del libro esté en un disco
+   desconectado, y sigue sonando en Biblioteca, en Estudio o leyendo otra cosa.
+
+Hasta ahora lo preparado solo se escuchaba desde un panel del Lector: había que abrir el libro para oírlo, y no
+quedaba apuntado dónde se dejó.
+
+**Qué se conserva.** El Lector mantiene su panel de voz. Preparar un audiolibro sigue siendo un cajón que se abre
+desde cualquier sitio. En el Lector manda la barra de lectura; fuera de él, y con un audiolibro cargado, la de
+Audiolibros. Solo suena una voz a la vez. Y la IA sigue sin ser un destino.
+
+## Enmienda del 2026-12-28: Estudio empieza por Hoy
+
+**Qué cambia.** Estudio abre en **Hoy**: qué toca repasar, los retos y lo que se lleva andado. Repasar deja de
+hacerse en la lista de Tarjetas y pasa a una sesión a solas, una tarjeta cada vez, que se maneja entera con el
+teclado. Tarjetas queda para verlas, corregirlas y borrarlas. **Repasar está en un solo sitio.**
+
+**Las tarjetas propias.** Se escriben a mano, desde Hoy, desde un pasaje marcado o en el teléfono. Llevan la
+plantilla `propia@1` y dicen «Escrita por ti»: la marca de generado (regla 4 de `ai/philosophy.md`) solo la llevan
+las que hizo una máquina.
+
+**Los retos.** Preguntas con lo que la persona marcó o consultó: qué palabra falta en una frase, de qué libro es un
+pasaje, qué significa una palabra en su contexto. Se arman en el runtime con lo que ya hay en la base, sin modelo.
+Un reto que no tiene tres alternativas creíbles no se pregunta.
+
+**Lo que no hace, a propósito.**
+
+* No hay puntos, medallas, niveles, metas ni días seguidos. Un día sin repasar es un hueco en la gráfica.
+* Los retos no se guardan ni aplazan un repaso: acertar una frase no dice que se recuerde una tarjeta.
+* No avisa ni reclama. Lo que toca espera.
+
+**En la sesión**, lo que no se recuerda vuelve al final, y solo se apunta la primera respuesta: la segunda se da
+con la solución recién leída y alargaría el intervalo de algo que no se sabía.
+
+**Dónde vive.** `src-tauri/src/practica.rs`, con sus pruebas en `src-tauri/tests/practica.rs`, y
+`src/lib/ui/estudio/`.
+
+## Enmienda del 2026-12-28: Quién es quién y Tu año
+
+**Quién es quién** sustituye a «Nombres del libro», que estaba plegado dentro del índice. Es un panel del Lector con
+su botón y su tecla (`N`), no un destino: solo tiene sentido con un libro abierto. Enseña los nombres que se repiten,
+por dónde salen y con quién coinciden en los mismos pasajes.
+
+* **No destripa.** Cuenta hasta lo más lejos que se ha leído. Volver atrás no lo baja, y saltar adelante a mirar no lo
+  sube. El libro entero hay que pedirlo, y se pide cada vez.
+* **No adivina.** No separa personas de lugares ni une dos nombres por su cuenta. Lo hace quien lee, se guarda
+  (`ajustes_de_nombres`) y se deshace.
+* El cálculo vive en el motor de lectura, `src-tauri/lector/src/mundo.rs`, para que el teléfono diga lo mismo.
+
+**Tu año** se abre desde Tu lectura y ocupa su sitio. Es un recuerdo de lo leído en un año: sus días, lo terminado,
+con qué y con quién se pasó más tiempo y un pasaje marcado.
+
+* No compara con otros años ni con otras personas, no pone metas y no dice que se podría haber leído más.
+* Un libro se termina una vez: el día en que se llegó al final por primera vez. Releer el final no lo repite.
+* **La imagen se ve antes de guardarla**, se compone en este equipo y no lleva el nombre de la persona. Lo que hay
+  en la vista previa es lo que se guarda.
+
+**Dónde vive.** `src-tauri/src/anio.rs`, con sus pruebas en `src-tauri/tests/anio.rs`, y `src/lib/ui/anio/`.

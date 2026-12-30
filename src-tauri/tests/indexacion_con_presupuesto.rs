@@ -33,8 +33,7 @@ fn libro(dir: &Path, n: usize) -> PathBuf {
     destino
 }
 
-/// Una edición con su archivo. Cada archivo **declara un byte**: lo derivado
-/// queda muy por encima de cualquier presupuesto sin fabricar gigas de caché.
+/// Una edición con su archivo. Cada archivo **declara un byte**: el tope es el piso.
 fn alta(db: &Database, ruta: &Path, n: usize) -> String {
     let conn = db.connection().expect("conexión");
     let obra = Work::create(
@@ -94,6 +93,13 @@ fn lo_abierto_se_indexa_aunque_no_quepa_y_lo_leido_va_primero() {
     let rutas = nb_books_lib::paths::AppPaths::resolve().expect("rutas");
     let db = Database::open(&rutas.database()).expect("base");
 
+    // Un archivo hueco: dice ocupar el piso entero y no gasta disco.
+    std::fs::create_dir_all(&rutas.cache).expect("caché");
+    let relleno = rutas.cache.join("relleno");
+    std::fs::File::create(&relleno)
+        .and_then(|f| f.set_len(nb_books_lib::diagnostics::PISO_DERIVADO))
+        .expect("relleno");
+
     let libros: Vec<String> = (0..3).map(|n| alta(&db, &libro(&dir, n), n)).collect();
     {
         let conn = db.connection().expect("conexión");
@@ -148,4 +154,22 @@ fn lo_abierto_se_indexa_aunque_no_quepa_y_lo_leido_va_primero() {
         SearchStatus::Pending,
         "lo que no se abrió siguió esperando"
     );
+
+    // --- Y una biblioteca pequeña con sitio se indexa entera, aunque lo derivado pese
+    //     muchas veces más que sus libros ---
+    std::fs::remove_file(&relleno).expect("quitar el relleno");
+    indexador.revisar_presupuesto();
+    let comienzo = Instant::now();
+    while [&libros[0], &libros[2]]
+        .iter()
+        .any(|l| estado(&db, l) != SearchStatus::Searchable)
+        && comienzo.elapsed() < Duration::from_secs(15)
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let medida = indexador.medida().expect("medida");
+    assert!(medida.percent_of_documents > medida.budget_percent);
+    for l in [&libros[0], &libros[2]] {
+        assert_eq!(estado(&db, l), SearchStatus::Searchable);
+    }
 }

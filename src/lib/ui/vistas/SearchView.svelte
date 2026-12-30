@@ -163,7 +163,7 @@
     <div class="nb-buscar-titular">
       <h2>{t.region}</h2>
       {#if limpia}
-        <span class="nb-buscar-termino">“{limpia}”</span>
+        <span class="nb-buscar-termino">{idioma() === 'en' ? `“${limpia}”` : `«${limpia}»`}</span>
       {/if}
     </div>
     {#if alCerrar}

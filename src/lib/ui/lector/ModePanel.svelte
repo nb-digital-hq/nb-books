@@ -13,7 +13,8 @@
   humildad, es la regla 6 de ADR-012.
 -->
 <script lang="ts">
-  import { textos } from '$lib/i18n';
+  import { idioma, textos } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
   import Icon from '../Icon.svelte';
   import MenuSelector from '../MenuSelector.svelte';
   import Switch from '../Switch.svelte';
@@ -40,7 +41,7 @@
 
   // El nombre del modo vive en su propio grupo del diccionario, con la clave
   // puesta en el identificador: `MODOS` guarda colores y números, no texto.
-  const nombres = $derived(textos().modosDeLectura as Record<string, string>);
+  const nombres = $derived(TEXTOS_DE_PANELES[idioma()].modosDeLectura as Record<string, string>);
   const nombreDelModo = (candidato: Modo): string => nombres[candidato.nombre] ?? candidato.nombre;
   const texto = (clave: string): string => t[clave] ?? clave;
 

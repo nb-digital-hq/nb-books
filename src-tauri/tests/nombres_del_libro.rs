@@ -1,11 +1,8 @@
 //! Los nombres del libro, con dónde aparecen: local y sin IA.
 //!
-//! El criterio: se construye con FTS5 y sin llamar a ningún modelo; con la IA
-//! apagada funciona igual; y el coste en disco entra en el presupuesto o no se
-//! guarda. Aquí: que los nombres salen del texto, que los sitios salen del índice
-//! de búsqueda cuando está y del recorrido cuando no, que no se escribe ni una fila,
-//! y que en todo el camino no hay un modelo: el estado de este runtime no tiene
-//! ninguno instalado. La medida sobre el corpus real está en `corpus_real.rs`.
+//! El criterio: sin llamar a ningún modelo; con la IA apagada funciona igual; mirar
+//! no escribe ni una fila; y **lo que no se ha leído no se nombra**. Lo único que se
+//! guarda es lo que la persona corrige, y se deshace.
 
 mod comun;
 
@@ -15,9 +12,10 @@ use nb_books_lib::db::catalog::StorageMode;
 use nb_books_lib::db::Database;
 use nb_books_lib::events::EventBus;
 use nb_books_lib::library::{import_document, ImportContext, ImportOutcome, ImportRequest};
+use nb_books_lib::mundo::{Ajuste, Ajustes, NameChange, Recorrido};
 use nb_books_lib::reader::epub::EpubFactory;
 use nb_books_lib::reader::progress::ProgressTracker;
-use nb_books_lib::reader::{ProviderFactory, ProviderRegistry, SessionStore};
+use nb_books_lib::reader::{DocumentProvider, ProviderFactory, ProviderRegistry, SessionStore};
 
 const CONTENEDOR: &str = r#"<?xml version="1.0"?><container version="1.0"
   xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
@@ -50,7 +48,6 @@ struct Libro {
     dir: std::path::PathBuf,
     db: Database,
     archivo: String,
-    edicion: String,
     registro: ProviderRegistry,
 }
 
@@ -79,7 +76,7 @@ fn libro(nombre: &str) -> Libro {
     )
     .expect("libro");
     let db = Database::open(&dir.join("nb.sqlite")).expect("base");
-    let (archivo, edicion) = {
+    let archivo = {
         let mut conn = db.connection().expect("conexión");
         match import_document(
             &mut conn,
@@ -96,10 +93,8 @@ fn libro(nombre: &str) -> Libro {
         )
         .expect("importación")
         {
-            ImportOutcome::Imported(d) => (d.file.id.clone(), d.edition.id.clone()),
-            ImportOutcome::AlreadyInLibrary(f) | ImportOutcome::Duplicate(f) => {
-                (f.id.clone(), f.edition_id.clone())
-            }
+            ImportOutcome::Imported(d) => d.file.id.clone(),
+            ImportOutcome::AlreadyInLibrary(f) | ImportOutcome::Duplicate(f) => f.id.clone(),
         }
     };
     let mut registro = ProviderRegistry::new();
@@ -108,7 +103,6 @@ fn libro(nombre: &str) -> Libro {
         dir,
         db,
         archivo,
-        edicion,
         registro,
     }
 }
@@ -122,18 +116,15 @@ fn escrituras_ajenas(conn: &rusqlite::Connection) -> i64 {
         .expect("versión")
 }
 
+fn documento(libro: &Libro) -> Box<dyn DocumentProvider> {
+    EpubFactory::solo_texto()
+        .open(&libro.dir.join("origen/familia.epub"))
+        .expect("abierto")
+}
+
 #[test]
-fn los_nombres_salen_del_texto_y_los_sitios_del_indice_de_busqueda() {
-    let libro = libro("indexado");
-    {
-        // El libro está indexado, como lo deja el indexador de fondo.
-        let mut conn = libro.db.connection().expect("conexión");
-        let documento = EpubFactory::solo_texto()
-            .open(&libro.dir.join("origen/familia.epub"))
-            .expect("abierto");
-        nb_books_lib::search::index_edition(&mut conn, &libro.edicion, documento.as_ref())
-            .expect("indexado");
-    }
+fn los_nombres_salen_del_texto_y_mirarlos_no_escribe_nada() {
+    let libro = libro("mundo");
     let almacen = SessionStore::new(Arc::new(ProgressTracker::new(libro.db.clone())));
     let sesion = almacen
         .open(&libro.db, &libro.registro, &libro.archivo)
@@ -141,10 +132,9 @@ fn los_nombres_salen_del_texto_y_los_sitios_del_indice_de_busqueda() {
 
     let testigo = libro.db.connection().expect("conexión");
     let antes = escrituras_ajenas(&testigo);
-    let indice = sesion.entities().expect("nombres");
-
-    let nombres: Vec<(&str, u32)> = indice
-        .entities
+    let mundo = sesion.world(true).expect("mundo");
+    let nombres: Vec<(&str, u32)> = mundo
+        .names
         .iter()
         .map(|e| (e.name.as_str(), e.mentions))
         .collect();
@@ -162,44 +152,130 @@ fn los_nombres_salen_del_texto_y_los_sitios_del_indice_de_busqueda() {
         !nombres.iter().any(|(n, _)| *n == "Melquíades"),
         "{nombres:?}"
     );
+    for nombre in &mundo.names {
+        assert_eq!(nombre.strip.iter().sum::<u32>(), nombre.mentions);
+        assert_eq!(nombre.first.href, "OEBPS/c1.xhtml");
+    }
+    // Los tres coinciden en los dos capítulos.
+    assert_eq!(mundo.links.len(), 3);
+    assert!(mundo.links.iter().all(|l| l.together == 2 && l.a < l.b));
 
-    // Los sitios, en el orden del libro y en los dos capítulos: el índice encuentra
-    // también "Buendia" sin tilde, porque tokeniza sin tildes.
-    let sitios = sesion
-        .entity_places("José Arcadio Buendía")
-        .expect("sitios");
-    assert!(
-        sitios.from_index,
-        "con el libro indexado, los sitios salen del índice"
-    );
-    let capitulos: Vec<&str> = sitios.places.iter().map(|l| l.href.as_str()).collect();
-    assert!(capitulos.contains(&"OEBPS/c1.xhtml") && capitulos.contains(&"OEBPS/c2.xhtml"));
-    // Y encuentra lo que encontraría la búsqueda, sin distinguir tildes ni
-    // mayúsculas: "MACONDO" en un título en versales es el mismo nombre.
-    let versales = sesion.entity_places("MACONDO").expect("sitios");
-    assert!(versales.from_index && !versales.places.is_empty());
+    let pasajes = sesion
+        .world_passages("José Arcadio Buendía", Some("Macondo"), true)
+        .expect("pasajes");
+    let capitulos: Vec<&str> = pasajes.iter().map(|p| p.locator.href.as_str()).collect();
+    assert_eq!(capitulos, ["OEBPS/c1.xhtml", "OEBPS/c2.xhtml"]);
+    assert!(pasajes[1].text.contains("Buendia"), "{}", pasajes[1].text);
 
-    // Y no se guardó nada: calcularlo no escribe ni una página de la base.
     assert_eq!(
         escrituras_ajenas(&testigo),
         antes,
-        "el índice de nombres no escribe nada: no cuesta disco"
+        "mirar el mundo de un libro no escribe nada: no cuesta disco"
     );
 }
 
+/// Lo que no se ha leído no se nombra, ni en la lista ni en los pasajes.
 #[test]
-fn sin_el_libro_indexado_los_sitios_salen_del_recorrido_y_se_dice() {
-    let libro = libro("sin-indice");
+fn lo_que_falta_por_leer_no_se_cuenta() {
+    let libro = libro("sin-destripar");
     let almacen = SessionStore::new(Arc::new(ProgressTracker::new(libro.db.clone())));
     let sesion = almacen
         .open(&libro.db, &libro.registro, &libro.archivo)
         .expect("abierta");
-    let indice = sesion.entities().expect("nombres");
-    assert!(indice.entities.iter().any(|e| e.name == "Macondo"));
-    let sitios = sesion.entity_places("Macondo").expect("sitios");
+    let recien = sesion.world(false).expect("mundo");
+    assert!(recien.names.is_empty(), "al empezar no hay nada que contar");
+    assert!(recien.until < 0.01);
+    assert!(sesion
+        .world_passages("Macondo", None, false)
+        .expect("pasajes")
+        .is_empty());
+
+    // En el segundo capítulo ya se cuenta el primero, y solo él. Con dos menciones
+    // vistas ningún nombre llega al mínimo, salvo que se unan dos.
+    let documento = documento(&libro);
+    let recorrido = Recorrido::de(&*documento).expect("recorrido");
+    assert!(recorrido
+        .mundo(Some(0.95), &Ajustes::new())
+        .names
+        .is_empty());
+    let unidos: Ajustes = [(
+        "ursula de la vega".to_owned(),
+        Ajuste::Unir("jose arcadio buendia".to_owned()),
+    )]
+    .into();
+    let a_medias = recorrido.mundo(Some(0.95), &unidos);
+    assert_eq!(a_medias.names.len(), 1);
+    assert_eq!(a_medias.names[0].mentions, 4, "solo las del primero");
+    // Con el libro leído se cuenta todo.
+    assert_eq!(recorrido.mundo(Some(0.995), &Ajustes::new()).names.len(), 3);
+}
+
+/// Unir, quitar y devolver nombres se guarda, y deshacerlo deja el libro como estaba.
+#[test]
+fn corregir_un_nombre_se_guarda_y_se_deshace() {
+    let libro = libro("corregir");
+    let almacen = SessionStore::new(Arc::new(ProgressTracker::new(libro.db.clone())));
+    let sesion = almacen
+        .open(&libro.db, &libro.registro, &libro.archivo)
+        .expect("abierta");
+    let original = sesion.world(true).expect("mundo");
+
+    let unir = |a: &str, b: &str| sesion.change_name(a, &NameChange::Merge { into: b.to_owned() });
+    unir("Macondo", "Úrsula de la Vega").expect("unir");
+    // Unir el destino a un tercero se lleva a los que ya tenía.
+    unir("Úrsula de la Vega", "José Arcadio Buendía").expect("unir");
     assert!(
-        !sitios.from_index,
-        "sin índice, los sitios son los del recorrido, y se dice"
+        unir("José Arcadio Buendía", "Macondo").is_err(),
+        "sería unirlo a sí mismo"
     );
-    assert!(!sitios.places.is_empty());
+    let unidos = sesion.world(true).expect("mundo");
+    assert_eq!(unidos.names.len(), 1);
+    assert_eq!(unidos.names[0].name, "José Arcadio Buendía");
+    assert_eq!(unidos.names[0].mentions, 9);
+    let mut dentro = unidos.names[0].merged.clone();
+    dentro.sort();
+    assert_eq!(dentro, ["Macondo", "Úrsula de la Vega"]);
+
+    sesion
+        .change_name("José Arcadio Buendía", &NameChange::Reset)
+        .expect("separar");
+    assert_eq!(sesion.world(true).expect("mundo"), original);
+
+    sesion
+        .change_name("Macondo", &NameChange::Hide)
+        .expect("quitar");
+    let sin = sesion.world(true).expect("mundo");
+    assert!(!sin.names.iter().any(|n| n.name == "Macondo"));
+    assert_eq!(sin.hidden, ["Macondo"]);
+    sesion
+        .change_name("Macondo", &NameChange::Reset)
+        .expect("devolver");
+    assert_eq!(sesion.world(true).expect("mundo"), original);
+}
+
+/// Volver atrás a mirar un pasaje no quita a nadie de la lista, y saltar adelante a
+/// mirar y volver no los adelanta.
+#[test]
+fn lo_leido_no_baja_al_volver_ni_sube_al_asomarse() {
+    let libro = libro("alcance");
+    let almacen = SessionStore::new(Arc::new(ProgressTracker::new(libro.db.clone())));
+    let sesion = almacen
+        .open(&libro.db, &libro.registro, &libro.archivo)
+        .expect("abierta");
+    let principio = sesion.current().expect("posición");
+    let en = |progresion: f64| {
+        let mut l = principio.clone();
+        l.locations.total_progression = Some(progresion);
+        l
+    };
+    let hasta = || sesion.world(false).expect("mundo").until;
+    for paso in 1..=10 {
+        sesion.go_to(&en(f64::from(paso) * 0.04)).expect("leer");
+    }
+    assert!((hasta() - 0.4).abs() < 1e-9);
+    sesion.go_to(&en(0.05)).expect("volver");
+    assert!((hasta() - 0.4).abs() < 1e-9, "volver no lo baja");
+    sesion.go_to(&en(0.9)).expect("asomarse");
+    sesion.go_to(&en(0.1)).expect("volver");
+    assert!((hasta() - 0.4).abs() < 1e-9, "asomarse no lo sube");
 }

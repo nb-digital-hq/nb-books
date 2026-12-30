@@ -326,7 +326,7 @@
     <Button onclick={() => (comoLista = !comoLista)}>
       {comoLista ? texto('verColumnas') : texto('verLista')}
     </Button>
-    <Button variante="peligro" onclick={() => alBorrarTablero?.()}>{texto('borrar')}</Button>
+    <Button variante="contorno" onclick={() => alBorrarTablero?.()}>{texto('borrar')}</Button>
   </div>
 
   {#if lleno}

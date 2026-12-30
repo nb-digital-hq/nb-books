@@ -14,8 +14,12 @@
   control sin preferencia detrás ni una preferencia sin control.
 -->
 <script lang="ts">
-  import { textos } from '$lib/i18n';
-  import { Field, Range, Select, Switch } from '$ui';
+  import { idioma } from '$lib/i18n';
+  import { TEXTOS_DE_PANELES } from '$lib/i18n/locales/paneles';
+  import Field from '../Field.svelte';
+  import Range from '../Range.svelte';
+  import Select from '../Select.svelte';
+  import Switch from '../Switch.svelte';
 
   import { ALINEACIONES, type Composicion, LIMITES } from './libro';
 
@@ -33,7 +37,10 @@
   // El diccionario del idioma en uso, con las anulaciones de quien monta el
   // componente encima. `$derived` y no una constante: cambiar de idioma tiene
   // que repintar, y una constante capturaría el diccionario de un solo momento.
-  const t = $derived({ ...textos().libro, ...etiquetas } as Record<string, string>);
+  const t = $derived({ ...TEXTOS_DE_PANELES[idioma()].libro, ...etiquetas } as Record<
+    string,
+    string
+  >);
   const texto = (clave: string): string => t[clave] ?? clave;
 
   const FAMILIAS = ['system', 'serif', 'sans-serif'] as const;
@@ -78,7 +85,8 @@
 
   {#each DESLIZADORES.filter(({ campo }) => campo !== 'ancho' || !composicion.anchoCompleto) as { campo, limite, unidad } (campo)}
     <Field
-      etiqueta="{texto(campo)}: {composicion[campo]}{unidad === 'unidadCaracteres'
+      etiqueta="{texto(campo)}: {composicion[campo].toLocaleString(idioma())}{unidad ===
+      'unidadCaracteres'
         ? texto(unidad)
         : unidad}"
     >

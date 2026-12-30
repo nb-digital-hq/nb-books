@@ -173,3 +173,84 @@ function juntarCortas(frases: string[]): string[] {
   }
   return salida;
 }
+
+/** Una frase para decir, con el bloque del documento donde empieza. */
+export interface FraseDelTexto {
+  /** Tal como está en la página. */
+  escrita: string;
+  /** Tal como se dice. */
+  dicha: string;
+  bloque: number;
+}
+
+/** Un renglón de una página fija: su letra y dónde empieza, en partes de la página. */
+interface Renglon {
+  texto: string;
+  alto?: number;
+  arriba?: number;
+}
+
+/** El valor que deja por debajo esa parte de los demás. */
+const corte = (n: number[], parte: number) =>
+  n.sort((a, b) => a - b)[Math.floor((n.length - 1) * parte)] ?? 0;
+
+/** Junta los renglones que van seguidos en lo que se dice de corrido. */
+function seguidos(renglones: readonly Renglon[]): string[] {
+  const llenos = renglones.filter((r) => r.texto);
+  const normal = corte(
+    llenos.map((r) => r.alto ?? 0),
+    0.5
+  );
+  // Una o dos letras grandes son una capitular, que es parte de su palabra.
+  const titulo = (r: Renglon) => (r.alto ?? 0) > normal * 1.25 && r.texto.length > 2;
+  const baja = (r: Renglon, i: number) => (r.arriba ?? 0) - (llenos[i - 1]?.arriba ?? 0);
+  // El interlineado es de los huecos pequeños: los grandes separan párrafos.
+  const paso = corte(
+    llenos.map(baja).filter((d, i) => i > 0 && d > normal / 2),
+    0.25
+  );
+
+  const juntos: string[] = [];
+  llenos.forEach((r, i) => {
+    const antes = llenos[i - 1];
+    // Un pie de lámina o una lista no acaban en punto: los separa el hueco. Si sigue en
+    // minúscula, es la misma frase al otro lado de una imagen.
+    const aparte = paso > 0 && baja(r, i) > paso * 1.35 && !/^\p{Ll}/u.test(r.texto);
+    if (antes && titulo(antes) === titulo(r) && !aparte) juntos.push(`${juntos.pop()} ${r.texto}`);
+    else juntos.push(r.texto);
+  });
+  return juntos;
+}
+
+/**
+ * Parte los bloques en frases, sin perder de qué bloque sale cada una.
+ *
+ * `corridos` es para una página fija: sus bloques son renglones, no párrafos, y dichos de
+ * uno en uno la voz se para al final de cada renglón. Se juntan, se parten por sus frases
+ * y las palabras cortadas con guion a final de renglón se dicen enteras. Un título o un pie
+ * de lámina no se juntan con lo que les sigue: no acaban en punto, y la voz los diría de
+ * corrido.
+ */
+export function frasesDe(
+  bloques: readonly Renglon[],
+  idioma: string,
+  corridos = false
+): FraseDelTexto[] {
+  if (!corridos)
+    return bloques.flatMap(({ texto }, bloque) =>
+      enFrases(texto, idioma).map((frase) => ({ escrita: frase, dicha: frase, bloque }))
+    );
+  const limpios = bloques.map((b) => b.texto.replace(/\s+/g, ' ').trim());
+  // Dónde acaba cada renglón, contando letras y no espacios.
+  const letras = (t: string) => t.replace(/\s/g, '').length;
+  const finales: number[] = [];
+  for (const t of limpios) finales.push((finales.at(-1) ?? 0) + letras(t));
+  let [van, bloque] = [0, 0];
+  return seguidos(bloques.map((b, i) => ({ ...b, texto: limpios[i] ?? '' })))
+    .flatMap((t) => enFrases(t, idioma))
+    .map((escrita) => {
+      while (bloque < finales.length - 1 && (finales[bloque] as number) <= van) bloque++;
+      van += letras(escrita);
+      return { escrita, dicha: escrita.replace(/(\p{L})[-\u00ad] (?=\p{Ll})/gu, '$1'), bloque };
+    });
+}

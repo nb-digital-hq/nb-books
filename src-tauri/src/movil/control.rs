@@ -42,6 +42,8 @@ pub const COMANDOS: &[&str] = &[
     "bloque-anterior",
     "marcador",
     "voz",
+    // Quita la voz del todo, y con ella el narrador en pantalla. `voz` solo pausa.
+    "cerrar-voz",
     "modo-de-lectura",
     "inmersion",
     "pantalla-completa",

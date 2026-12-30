@@ -59,6 +59,8 @@ pub fn cancel_ai_model_install(state: State<'_, AppState>) -> NbResult<()> {
 /// - [`NbError::StorageFailure`] si no se puede borrar, o si se está instalando.
 #[tauri::command(async)]
 pub fn uninstall_ai_model(state: State<'_, AppState>, id: String) -> NbResult<()> {
+    // Un locutor cargado tiene su archivo abierto, y en Windows eso impide borrarlo.
+    state.voces.locutores.soltar();
     state.ia.desinstalar(&id)
 }
 

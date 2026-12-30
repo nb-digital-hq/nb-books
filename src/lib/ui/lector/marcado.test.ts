@@ -75,6 +75,8 @@ function sesion(capabilities: ReaderCapabilities): SessionInfo {
     },
     approximate: false,
     language: 'es',
+    authors: null,
+    hasCover: false,
     fresh: true
   };
 }

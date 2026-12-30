@@ -18,6 +18,7 @@
 //!
 //! Contrato: `docs/adr/013-information-architecture.md`.
 
+use nb_books_lector::azar::Azar;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -57,17 +58,19 @@ pub struct Lectura {
 ///
 /// [`NbError::StorageFailure`] si alguna consulta falla.
 pub fn lectura(conn: &Connection) -> NbResult<Lectura> {
-    let minutos = |desde: &str| -> NbResult<u32> {
+    // Los días son los del calendario de quien lee, no los de Greenwich: con UTC,
+    // al oeste «hoy» se ponía a cero a media tarde.
+    let minutos_desde_hace = |dias: u32| -> NbResult<u32> {
         conn.query_row(
-            "SELECT COALESCE(SUM(
-                 (julianday(COALESCE(ended_at, started_at)) - julianday(started_at)) * 1440
-             ), 0)
-               FROM reading_sessions
-              WHERE started_at >= ?1",
-            [desde],
+            &format!(
+                "SELECT COALESCE(sum({MINUTOS_DE_SESION}), 0) FROM reading_sessions rs
+                  WHERE rs.profile = 'default'
+                    AND date(rs.started_at, 'localtime') >= date('now', 'localtime', '-{dias} days')"
+            ),
+            [],
             |row| row.get::<_, f64>(0),
         )
-        .map(|m| m.max(0.0).round() as u32)
+        .map(minutos)
         .map_err(|e| fallo(&e))
     };
 
@@ -88,57 +91,302 @@ pub fn lectura(conn: &Connection) -> NbResult<Lectura> {
         )
         .map_err(|e| fallo(&e))?;
 
-    // Los días con sesión, del más reciente hacia atrás. Se traen los treinta
-    // últimos y se cuenta la racha aquí: hacerlo en SQL exigiría una recursiva
-    // por una cuenta que cabe en diez líneas.
-    let mut dias = conn
-        .prepare(
-            "SELECT DISTINCT date(started_at) FROM reading_sessions
-              WHERE started_at >= date('now', '-30 days')
-              ORDER BY 1 DESC",
-        )
-        .map_err(|e| fallo(&e))?;
-    let dias: Vec<String> = dias
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| fallo(&e))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| fallo(&e))?;
-
-    let hoy: String = conn
-        .query_row("SELECT date('now')", [], |row| row.get(0))
-        .map_err(|e| fallo(&e))?;
-    let ayer: String = conn
-        .query_row("SELECT date('now', '-1 day')", [], |row| row.get(0))
-        .map_err(|e| fallo(&e))?;
-
-    // La racha sigue viva si se leyó hoy o ayer: cortarla a medianoche haría que
-    // quien lee de noche perdiera la cuenta por acostarse tarde.
-    let mut streak_days = 0_u32;
-    if dias.first().is_some_and(|d| *d == hoy || *d == ayer) {
-        let mut esperado = dias[0].clone();
-        for dia in &dias {
-            if *dia != esperado {
-                break;
-            }
-            streak_days += 1;
-            esperado = conn
-                .query_row("SELECT date(?1, '-1 day')", [&esperado], |row| row.get(0))
-                .map_err(|e| fallo(&e))?;
-        }
-    }
-
     Ok(Lectura {
-        minutes_today: minutos(&hoy)?,
-        minutes_week: minutos(
-            &conn
-                .query_row("SELECT date('now', '-7 days')", [], |r| {
-                    r.get::<_, String>(0)
-                })
-                .map_err(|e| fallo(&e))?,
-        )?,
-        streak_days,
+        minutes_today: minutos_desde_hace(0)?,
+        // Hoy y los seis anteriores: siete días, los mismos que la gráfica.
+        minutes_week: minutos_desde_hace(6)?,
+        streak_days: rachas(conn)?.viva,
         in_progress: u32::try_from(in_progress).unwrap_or(u32::MAX),
         documents: u32::try_from(documents).unwrap_or(u32::MAX),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// El historial de «Tu lectura»
+// ---------------------------------------------------------------------------
+
+/// Cuántos días enseña la gráfica de actividad: un mes, que es lo que se lee de
+/// un vistazo sin que cada barra se quede en un hilo.
+pub const DIAS_DE_HISTORIAL: u32 = 30;
+
+/// Cuántos libros y autores entran en «Más tiempo con».
+pub const PUESTOS: u32 = 5;
+
+/// Los minutos de un día del historial, en la fecha local de este equipo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct DiaDeLectura {
+    /// `AAAA-MM-DD`, en la hora local: quien lee a las once de la noche espera
+    /// verlo en hoy, no en mañana como diría la hora universal.
+    pub date: String,
+    pub minutes: u32,
+}
+
+/// Un libro con el tiempo que se le ha dedicado.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct LibroLeido {
+    pub edition_id: String,
+    pub title: String,
+    pub authors: Option<String>,
+    pub minutes: u32,
+    /// De 0 a 1, o nulo si no tiene progreso guardado.
+    pub progression: Option<f64>,
+    pub has_cover: bool,
+}
+
+/// Un autor con el tiempo que se ha pasado leyéndolo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct AutorLeido {
+    pub name: String,
+    pub minutes: u32,
+    pub books: u32,
+}
+
+/// Lo que enseña «Tu lectura» además de las cifras de Inicio.
+///
+/// Todo sale de las sesiones y del progreso que ya se guardaban: sin red, sin IA
+/// y sin datos nuevos. La racha más larga es un dato, como la actual; no se
+/// presiona con ella (ADR-013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/bindings/")]
+pub struct HistorialDeLectura {
+    /// Los últimos [`DIAS_DE_HISTORIAL`] días, del más antiguo a hoy, sin huecos.
+    pub days: Vec<DiaDeLectura>,
+    /// Minutos por hora del día (0–23, hora local), de toda la historia.
+    pub by_hour: Vec<u32>,
+    /// Minutos por día de la semana (0 = lunes … 6 = domingo), de toda la historia.
+    pub by_weekday: Vec<u32>,
+    pub total_minutes: u32,
+    pub sessions: u32,
+    /// Días distintos con alguna sesión.
+    pub active_days: u32,
+    pub longest_streak: u32,
+    /// Libros con el progreso al 99 % o más.
+    pub finished: u32,
+    pub top_books: Vec<LibroLeido>,
+    pub top_authors: Vec<AutorLeido>,
+}
+
+/// Los minutos de una sesión, en SQL: una sesión sin cierre cuenta cero, igual
+/// que en [`lectura`].
+pub(crate) const MINUTOS_DE_SESION: &str =
+    "max(0, (julianday(COALESCE(rs.ended_at, rs.started_at)) - julianday(rs.started_at)) * 1440)";
+
+pub(crate) fn cifra(n: i64) -> u32 {
+    u32::try_from(n.max(0)).unwrap_or(u32::MAX)
+}
+
+pub(crate) fn minutos(m: f64) -> u32 {
+    // Redondeo de una cantidad positiva y acotada por el `max`: no hay pérdida
+    // que importe en minutos de lectura.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let redondeado = m.max(0.0).round().min(f64::from(u32::MAX)) as u32;
+    redondeado
+}
+
+/// Los días seguidos leyendo, contados una sola vez para Inicio y «Tu lectura».
+struct Rachas {
+    viva: u32,
+    mas_larga: u32,
+}
+
+/// Recorre los días distintos con sesión, en el calendario de quien lee.
+fn rachas(conn: &Connection) -> NbResult<Rachas> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT CAST(julianday(date(started_at, 'localtime'))
+                                - julianday(date('now', 'localtime')) AS INTEGER)
+               FROM reading_sessions WHERE profile = 'default' ORDER BY 1",
+        )
+        .map_err(|e| fallo(&e))?;
+    let jornadas = stmt
+        .query_map([], |row| row.get::<_, i64>(0))
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|e| fallo(&e))?;
+    let mut mas_larga = 0_u32;
+    let mut actual = 0_u32;
+    let mut anterior: Option<i64> = None;
+    for dia in jornadas {
+        actual = if anterior == Some(dia - 1) {
+            actual + 1
+        } else {
+            1
+        };
+        mas_larga = mas_larga.max(actual);
+        anterior = Some(dia);
+    }
+    // La racha sigue viva si se leyó hoy o ayer: cortarla a medianoche haría que
+    // quien lee de noche perdiera la cuenta por acostarse tarde.
+    let viva = if anterior.is_some_and(|dia| dia >= -1) {
+        actual
+    } else {
+        0
+    };
+    Ok(Rachas { viva, mas_larga })
+}
+
+/// El historial de lectura para «Tu lectura».
+///
+/// # Errors
+///
+/// [`NbError::StorageFailure`] si alguna consulta falla.
+pub fn historial(conn: &Connection) -> NbResult<HistorialDeLectura> {
+    // Los últimos días, rellenados en SQL para no dejar huecos en la gráfica.
+    let mut stmt = conn
+        .prepare(&format!(
+            "WITH RECURSIVE dias(d) AS (
+                 SELECT date('now', 'localtime', '-{atras} days')
+                 UNION ALL SELECT date(d, '+1 day') FROM dias WHERE d < date('now', 'localtime')
+             )
+             SELECT dias.d, COALESCE((SELECT sum({MINUTOS_DE_SESION}) FROM reading_sessions rs
+                                       WHERE rs.profile = 'default'
+                                         AND date(rs.started_at, 'localtime') = dias.d), 0)
+               FROM dias ORDER BY dias.d",
+            atras = DIAS_DE_HISTORIAL - 1
+        ))
+        .map_err(|e| fallo(&e))?;
+    let days = stmt
+        .query_map([], |row| {
+            Ok(DiaDeLectura {
+                date: row.get(0)?,
+                minutes: minutos(row.get::<_, f64>(1)?),
+            })
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|e| fallo(&e))?;
+
+    let reparto = |expresion: &str, casillas: usize| -> NbResult<Vec<u32>> {
+        let mut resultado = vec![0_u32; casillas];
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {expresion} AS casilla, sum({MINUTOS_DE_SESION})
+                   FROM reading_sessions rs WHERE rs.profile = 'default'
+                  GROUP BY casilla"
+            ))
+            .map_err(|e| fallo(&e))?;
+        let filas = stmt
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
+            .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+            .map_err(|e| fallo(&e))?;
+        for (casilla, m) in filas {
+            if let Some(hueco) = usize::try_from(casilla)
+                .ok()
+                .and_then(|i| resultado.get_mut(i))
+            {
+                *hueco = minutos(m);
+            }
+        }
+        Ok(resultado)
+    };
+    let by_hour = reparto(
+        "CAST(strftime('%H', rs.started_at, 'localtime') AS INTEGER)",
+        24,
+    )?;
+    // `%w` empieza en domingo; se pasa a lunes primero, que es como se lee la
+    // semana en los tres idiomas de la aplicación.
+    let by_weekday = reparto(
+        "(CAST(strftime('%w', rs.started_at, 'localtime') AS INTEGER) + 6) % 7",
+        7,
+    )?;
+
+    let (total, sesiones, activos): (f64, i64, i64) = conn
+        .query_row(
+            &format!(
+                "SELECT COALESCE(sum({MINUTOS_DE_SESION}), 0), count(*),
+                        count(DISTINCT date(rs.started_at, 'localtime'))
+                   FROM reading_sessions rs WHERE rs.profile = 'default'"
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(|e| fallo(&e))?;
+
+    let longest_streak = rachas(conn)?.mas_larga;
+
+    let finished: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM progress WHERE profile = 'default'
+                AND json_extract(locator, '$.locations.totalProgression') >= 0.99",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| fallo(&e))?;
+
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT e.id, e.title,
+                    (SELECT group_concat(c.name, ', ') FROM
+                       (SELECT c.name FROM edition_contributors ec
+                          JOIN contributors c ON c.id = ec.contributor_id
+                         WHERE ec.edition_id = e.id AND ec.role = 'author'
+                         ORDER BY ec.position) c) AS autores,
+                    t.m,
+                    (SELECT json_extract(p.locator, '$.locations.totalProgression') FROM progress p
+                      WHERE p.edition_id = e.id AND p.profile = 'default'),
+                    e.cover_path IS NOT NULL
+               FROM (SELECT rs.edition_id, sum({MINUTOS_DE_SESION}) AS m FROM reading_sessions rs
+                      WHERE rs.profile = 'default' GROUP BY rs.edition_id) t
+               JOIN editions e ON e.id = t.edition_id
+              WHERE t.m >= 0.5
+              ORDER BY t.m DESC, e.title COLLATE NOCASE
+              LIMIT {PUESTOS}"
+        ))
+        .map_err(|e| fallo(&e))?;
+    let top_books = stmt
+        .query_map([], |row| {
+            Ok(LibroLeido {
+                edition_id: row.get(0)?,
+                title: row.get(1)?,
+                authors: row.get(2)?,
+                minutes: minutos(row.get::<_, f64>(3)?),
+                progression: row.get(4)?,
+                has_cover: row.get(5)?,
+            })
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|e| fallo(&e))?;
+
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT c.name, sum({MINUTOS_DE_SESION}) AS m, count(DISTINCT rs.edition_id)
+               FROM reading_sessions rs
+               JOIN edition_contributors ec ON ec.edition_id = rs.edition_id AND ec.role = 'author'
+               JOIN contributors c ON c.id = ec.contributor_id
+              WHERE rs.profile = 'default'
+              GROUP BY c.name
+             HAVING m >= 0.5
+              ORDER BY m DESC, c.name COLLATE NOCASE
+              LIMIT {PUESTOS}"
+        ))
+        .map_err(|e| fallo(&e))?;
+    let top_authors = stmt
+        .query_map([], |row| {
+            Ok(AutorLeido {
+                name: row.get(0)?,
+                minutes: minutos(row.get::<_, f64>(1)?),
+                books: cifra(row.get(2)?),
+            })
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|e| fallo(&e))?;
+
+    Ok(HistorialDeLectura {
+        days,
+        by_hour,
+        by_weekday,
+        total_minutes: minutos(total),
+        sessions: cifra(sesiones),
+        active_days: cifra(activos),
+        longest_streak,
+        finished: cifra(finished),
+        top_books,
+        top_authors,
     })
 }
 
@@ -214,36 +462,6 @@ pub struct HomeRow {
     pub kind: HomeRowKind,
     pub layout: HomeRowLayout,
     pub items: Vec<crate::browse::BrowseItem>,
-}
-
-/// Un generador pequeño y reproducible. No hace falta más: lo que se elige al
-/// azar son obras de una biblioteca, no una clave.
-struct Azar(u64);
-
-impl Azar {
-    fn siguiente(&mut self) -> u64 {
-        // splitmix64: cada semilla da una secuencia distinta y bien repartida.
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Un punto de partida en el espacio de identificadores, que son hexadecimales
-    /// aleatorios de 32 caracteres. Leer desde ahí en orden **es** una muestra al
-    /// azar, y cuesta una búsqueda en un índice en lugar de ordenar la biblioteca
-    /// entera por `random()`, que es lo que habría hecho falta sin esto.
-    fn inicio(&mut self) -> String {
-        format!("{:016x}{:016x}", self.siguiente(), self.siguiente())
-    }
-
-    fn baraja<T>(&mut self, lista: &mut [T]) {
-        for i in (1..lista.len()).rev() {
-            let j = usize::try_from(self.siguiente() % (i as u64 + 1)).unwrap_or(0);
-            lista.swap(i, j);
-        }
-    }
 }
 
 /// Lee identificadores desde un punto al azar, dando la vuelta si no llegan.
@@ -375,7 +593,7 @@ type FilaPorPintar = (String, HomeRowKind, HomeRowLayout, Vec<String>);
 ///
 /// [`NbError::StorageFailure`] si alguna consulta falla.
 pub fn filas(conn: &Connection, semilla: u64) -> NbResult<Vec<HomeRow>> {
-    let mut azar = Azar(semilla);
+    let mut azar = Azar::nuevo(semilla);
     let empezadas: std::collections::HashSet<String> = conn
         .prepare("SELECT edition_id FROM progress WHERE profile = 'default'")
         .and_then(|mut s| {

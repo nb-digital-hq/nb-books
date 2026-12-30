@@ -41,6 +41,9 @@ import type { Comando, PanelDelLector } from './comandos';
 export interface Bloque {
   /** Texto del bloque, tal y como se ve. Es lo que se manda como cita. */
   texto: string;
+  /** En una página fija, lo alto que es su letra y dónde empieza, en partes de la página. */
+  alto?: number;
+  arriba?: number;
 }
 
 /** Estado completo del lector. */
@@ -73,6 +76,8 @@ export interface EstadoDelLector {
    * moverse con el teclado la suelta.
    */
   libre?: string | null;
+  /** Lo que va justo antes de `libre`, que dice cuál de sus apariciones es. */
+  antes?: string;
   /** Ampliación de una página que se pinta como imagen: 1 es al ancho. */
   zoom?: number;
   /** Dónde está leyendo. Nunca la toca un cambio de modo. */
@@ -99,6 +104,7 @@ export type Efecto =
       tipo: 'anotar';
       clase: 'note' | 'highlight' | 'underline';
       cita: string;
+      antes: string;
       cuerpo: string | null;
     }
   | { tipo: 'marcador' }
@@ -116,7 +122,10 @@ function marcarSeleccion(estado: EstadoDelLector, clase: 'highlight' | 'underlin
   const cita = citaSeleccionada(estado);
   // Marcado lo libre, se suelta: la siguiente tecla vuelve a los bloques.
   return cita
-    ? { estado: { ...estado, libre: null }, efecto: { tipo: 'anotar', clase, cita, cuerpo: null } }
+    ? {
+        estado: { ...estado, libre: null },
+        efecto: { tipo: 'anotar', clase, cita, antes: antesDeLaCita(estado), cuerpo: null }
+      }
     : { estado };
 }
 
@@ -172,6 +181,24 @@ export function citaSeleccionada(estado: EstadoDelLector): string {
     .trim();
 }
 
+/** Cuánto texto de antes se manda: de sobra para distinguir dos sitios. */
+export const LARGO_DE_ANTES = 80;
+
+/** Con menos letras, una cita aparece en media obra y no dice dónde se está. */
+export const CITA_MINIMA = 8;
+
+/** Lo que va justo antes de la cita seleccionada, para anclarla donde está. */
+export function antesDeLaCita(estado: EstadoDelLector): string {
+  if (estado.libre && estado.libre.trim().length > 0) return estado.antes ?? '';
+  const rango = seleccion(estado);
+  if (!rango) return '';
+  return estado.bloques
+    .slice(0, rango.desde)
+    .map((b) => b.texto)
+    .join(' ')
+    .slice(-LARGO_DE_ANTES);
+}
+
 function acotar(indice: number, total: number): number {
   if (total === 0) return -1;
   return Math.max(0, Math.min(total - 1, indice));
@@ -219,7 +246,7 @@ function confirmar(estado: EstadoDelLector): Transicion {
 
   return {
     estado: { ...estado, redaccion: null },
-    efecto: { tipo: 'anotar', clase: 'note', cita, cuerpo }
+    efecto: { tipo: 'anotar', clase: 'note', cita, antes: antesDeLaCita(estado), cuerpo }
   };
 }
 
@@ -343,6 +370,7 @@ export function aplicar(estado: EstadoDelLector, comando: Comando): Transicion {
     }
 
     case 'indice':
+    case 'mundo':
     case 'anotaciones':
     case 'voz':
     case 'ajustes-del-libro':
@@ -382,7 +410,8 @@ export function aplicar(estado: EstadoDelLector, comando: Comando): Transicion {
     case 'pantalla-completa': {
       const activa = !estado.pantallaCompleta;
       return {
-        estado: { ...estado, pantallaCompleta: activa, inmersivo: activa || estado.inmersivo },
+        // Al salir vuelve la carcasa, igual que con Escape.
+        estado: { ...estado, pantallaCompleta: activa, inmersivo: activa },
         efecto: { tipo: 'pantalla-completa', activa }
       };
     }
@@ -433,7 +462,8 @@ export function seleccionarLibre(
   estado: EstadoDelLector,
   desde: number,
   hasta: number,
-  texto: string
+  texto: string,
+  antes = ''
 ): EstadoDelLector {
   const limpio = texto.replace(/\s+/g, ' ').trim();
   if (limpio.length === 0 || desde < 0 || hasta < 0) return { ...estado, libre: null };
@@ -441,6 +471,7 @@ export function seleccionarLibre(
     ...estado,
     cursor: Math.max(desde, hasta),
     ancla: Math.min(desde, hasta),
-    libre: limpio
+    libre: limpio,
+    antes
   };
 }

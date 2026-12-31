@@ -8,9 +8,9 @@
  */
 
 import type { Audiobook, AudiobookChapter, AudiobookLine, BrowseItem } from '$lib/bindings';
-
+import type { AudioDeLectura } from './audio-por-tramos';
 import { enLaFrase, type Sueno, tramoEn, volumenAlDormir } from './audiolibro';
-import { enBlob } from './preparado';
+import { abrirAudio } from './preparado';
 
 const comandos = () => import('$core/ipc/voz');
 
@@ -60,7 +60,7 @@ class ReproductorDeAudiolibro {
     this.libro?.chapters[this.indiceDeCapitulo] ?? null
   );
 
-  private audio: HTMLAudioElement | null = null;
+  private audio: AudioDeLectura | null = null;
   private fuente: string | null = null;
   private apuntado = 0;
   private pidiendo = false;
@@ -95,12 +95,11 @@ class ReproductorDeAudiolibro {
       const libro = await (await comandos()).audiobook(seccion);
       if (mio !== this.turno) return false;
       if (!libro) throw new Error('el audiolibro ya no está');
-      const fuente = await enBlob(libro.path);
+      const { audio, temporal } = await abrirAudio(libro.path);
       if (mio !== this.turno) {
-        URL.revokeObjectURL(fuente);
+        if (temporal) URL.revokeObjectURL(temporal);
         return false;
       }
-      const audio = new Audio(fuente);
       audio.preservesPitch = true;
       audio.playbackRate = this.velocidad;
       audio.defaultPlaybackRate = this.velocidad;
@@ -126,7 +125,7 @@ class ReproductorDeAudiolibro {
         this.sonando = false;
       };
       this.audio = audio;
-      this.fuente = fuente;
+      this.fuente = temporal;
       this.ficha = ficha;
       this.libro = libro;
       this.ms = libro.positionMs;

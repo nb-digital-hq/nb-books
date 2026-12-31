@@ -12,6 +12,7 @@
 
 import { rutaDeImagen } from '$core/ipc';
 import type { AudioMark, Locator } from '$lib/bindings';
+import type { AudioDeLectura } from './audio-por-tramos';
 
 /**
  * La marca que está sonando en `ms`, o -1 si ninguna.
@@ -70,18 +71,37 @@ export function marcaDesde(marcas: readonly AudioMark[], actual: Locator): numbe
   return empezada && antes ? antes.i : llega.i;
 }
 
+/** Lo que WebKitGTK sabe recorrer sin perderse; con más, se entrega por tramos. */
+const CABE_ENTERO = 1_000_000;
+
+/** Un audio listo para sonar, y la dirección temporal que hay que revocar al terminar. */
+export interface AudioAbierto {
+  audio: AudioDeLectura;
+  temporal: string | null;
+}
+
 /**
- * El audio de un archivo, **como `blob:`**, que es lo único que WebKitGTK reproduce.
+ * Abre el audio de un archivo, **por `blob:`**, que es lo que WebKitGTK reproduce en
+ * todas sus versiones (performance-budgets.md 4.3.1).
  *
- * WebKitGTK entrega el audio a GStreamer, que no sabe hablar el esquema propio de
- * la aplicación y responde "fuente no soportada" (performance-budgets.md 4.3.1). El
- * panel del capítulo lo reproducía con un `<audio src>` directo hasta el
- * 2026-09-22, y por eso **lo preparado no sonaba en la aplicación** aunque en la
- * suite de interfaz, que corre en Chromium, sí. Quien lo pide tiene que soltarlo
- * con `URL.revokeObjectURL` al terminar.
+ * En WebKitGTK, además, uno largo se parte (`audio-por-tramos.ts`): la 2.54.6 pierde la
+ * posición al saltar dentro de un audio grande, y retomar un audiolibro lo dejaba
+ * minutos más adelante y en silencio. Los otros motores lo hacen bien con el archivo entero.
  */
-export async function enBlob(ruta: string): Promise<string> {
+export async function abrirAudio(ruta: string): Promise<AudioAbierto> {
   const respuesta = await fetch(rutaDeImagen(ruta));
   if (!respuesta.ok) throw new Error(`no se pudo leer el audio: ${respuesta.status}`);
-  return URL.createObjectURL(await respuesta.blob());
+  const blob = await respuesta.blob();
+  if (blob.size > CABE_ENTERO && esWebKitGtk()) {
+    const { AudioPorTramos } = await import('./audio-por-tramos');
+    const audio = AudioPorTramos.desde(new Uint8Array(await blob.arrayBuffer()));
+    if (audio) return { audio, temporal: null };
+  }
+  const temporal = URL.createObjectURL(blob);
+  return { audio: new Audio(temporal) as AudioDeLectura, temporal };
+}
+
+function esWebKitGtk(): boolean {
+  const agente = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  return agente.includes('Linux') && agente.includes('AppleWebKit') && !agente.includes('Chrome');
 }

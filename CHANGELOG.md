@@ -3,6 +3,16 @@
 All notable changes to NB Books are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.2] - 2026-12-31
+
+### Fixed
+
+- Resuming an audiobook, changing chapter or jumping back plays from the right place again. With WebKitGTK 2.54.6, the
+  current web engine of many Linux distributions, it landed up to ten minutes later and went silent.
+- Skipping to the next sentence while it is still being generated no longer stops the live narration.
+- Pausing while a sentence is still being generated now keeps it paused. It played anyway, and the narration stayed silent
+  afterwards.
+
 ## [1.1.1] - 2026-12-30
 
 ### Fixed

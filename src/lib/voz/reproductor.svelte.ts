@@ -20,7 +20,8 @@
 
 import type { AudioMark, Locator, PreparedAudio, SynchronizedAudio } from '$lib/bindings';
 
-import { enBlob, marcaDesde, marcaEn } from './preparado';
+import type { AudioDeLectura } from './audio-por-tramos';
+import { abrirAudio, marcaDesde, marcaEn } from './preparado';
 
 /**
  * Lo que el reproductor sabe sonar: un audio y sus marcas por `Locator`.
@@ -58,7 +59,7 @@ export class ReproductorDePreparado {
    */
   velocidad = $state(1);
 
-  private audio: HTMLAudioElement | null = null;
+  private audio: AudioDeLectura | null = null;
   private fuente: string | null = null;
   private alMarca: (locator: Locator) => void;
   private alEmpezar: () => void;
@@ -88,8 +89,7 @@ export class ReproductorDePreparado {
     this.parar();
     this.fallo = false;
     try {
-      const fuente = await enBlob(preparado.path);
-      const audio = new Audio(fuente);
+      const { audio, temporal } = await abrirAudio(preparado.path);
       audio.playbackRate = this.velocidad;
       audio.ontimeupdate = () => this.avanzar(audio.currentTime);
       audio.onplay = () => {
@@ -108,7 +108,7 @@ export class ReproductorDePreparado {
         this.sonando = false;
       };
       this.audio = audio;
-      this.fuente = fuente;
+      this.fuente = temporal;
       this.preparado = preparado;
     } catch {
       this.fallo = true;

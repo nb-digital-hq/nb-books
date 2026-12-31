@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NB Books",
   "mainBinaryName": "nb-books",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "identifier": "lat.nbdigitallabs.books",
   "build": {
     "beforeDevCommand": "pnpm dev",

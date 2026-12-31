@@ -60,6 +60,9 @@ export abstract class VozDeArchivo implements ProveedorDeVoz {
    */
   private generacion = 0;
 
+  /** Si se pidió pausa. La frase puede llegar después, y entonces espera callada. */
+  private enPausa = false;
+
   /** Le pide el audio a quien sea, y devuelve la ruta del archivo. */
   protected abstract pedir(tramo: Tramo, opciones: OpcionesDeVoz): Promise<string>;
 
@@ -69,6 +72,7 @@ export abstract class VozDeArchivo implements ProveedorDeVoz {
 
   hablar(tramo: Tramo, opciones: OpcionesDeVoz, escucha: EscuchaDeVoz): void {
     this.parar();
+    this.enPausa = false;
     const mia = ++this.generacion;
 
     // El tramo entero es la marca: estos proveedores no alinean por palabra, y
@@ -104,7 +108,10 @@ export abstract class VozDeArchivo implements ProveedorDeVoz {
           this.soltar();
           escucha.alFallar('sin-voz');
         };
-        void audio.play().catch(() => {
+        if (this.enPausa) return;
+        void audio.play().catch((causa: unknown) => {
+          // Pedir pausa justo al empezar también rechaza, y eso no es un fallo.
+          if ((causa as DOMException | null)?.name === 'AbortError') return;
           if (mia === this.generacion) escucha.alFallar('sin-voz');
         });
       })
@@ -131,12 +138,14 @@ export abstract class VozDeArchivo implements ProveedorDeVoz {
     });
   }
 
-  /** Pausar pausa: lo que suena es un archivo, no una síntesis en curso. */
+  /** Pausar pausa, también si la frase se está generando todavía. */
   pausar(): void {
+    this.enPausa = true;
     this.audio?.pause();
   }
 
   reanudar(): void {
+    this.enPausa = false;
     void this.audio?.play().catch(() => {
       // Reanudar algo que el navegador ya soltó no es un error que merezca
       // interrumpir la lectura: se queda parada y se vuelve a pulsar.

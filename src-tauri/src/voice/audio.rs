@@ -201,15 +201,20 @@ impl Grabadora {
 /// Para un párrafo suelto, que es lo que pide la narración en vivo. Un libro
 /// entero va por [`Grabadora`].
 ///
+/// El archivo aparece **ya entero**: la frase siguiente se genera mientras suena esta,
+/// y quien salte a ella en ese momento leería medio audio y se quedaría sin voz.
+///
 /// # Errors
 ///
 /// - [`NbError::StorageFailure`] si no se puede escribir.
 /// - [`NbError::Internal`] si el codificador rechaza la señal.
 pub fn escribir_opus(destino: &Path, muestras: &[f32], muestreo: u32) -> NbResult<()> {
-    let mut grabadora = Grabadora::nueva(destino, muestreo)?;
-    grabadora.anadir(muestras)?;
-    grabadora.cerrar()?;
-    Ok(())
+    crate::paths::write_atomic(destino, |temporal| {
+        let mut grabadora = Grabadora::nueva(temporal, muestreo)?;
+        grabadora.anadir(muestras)?;
+        grabadora.cerrar()?;
+        Ok(())
+    })
 }
 
 /// `OpusHead`: los diecinueve bytes que dicen qué hay dentro.
@@ -262,6 +267,35 @@ mod pruebas {
             crate::paths::temporal_de_pruebas().join(format!("nb-opus-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("carpeta");
         dir.join(nombre)
+    }
+
+    /// Mientras se genera una frase, quien pregunta por ella no la ve; cuando la ve, está
+    /// entera. Escribiendo en su sitio se leía a medias y la voz se paraba.
+    #[test]
+    fn la_frase_aparece_entera_aunque_se_escriba_dos_veces_a_la_vez() {
+        let ruta = temporal("a-la-vez/frase.opus");
+        let onda = señal(8.0, 24_000);
+        let entero = codificar(&onda, 24_000).len();
+        for _ in 0..4 {
+            let _ = std::fs::remove_file(&ruta);
+            std::thread::scope(|s| {
+                let escriben = [0, 1].map(|_| s.spawn(|| escribir_opus(&ruta, &onda, 24_000)));
+                while !escriben
+                    .iter()
+                    .all(std::thread::ScopedJoinHandle::is_finished)
+                {
+                    if let Ok(leido) = std::fs::read(&ruta) {
+                        assert_eq!(leido.len(), entero, "se vio a medias");
+                    }
+                }
+                for e in escriben {
+                    e.join().expect("hilo").expect("escribir");
+                }
+            });
+            assert_eq!(std::fs::read(&ruta).expect("leer").len(), entero);
+        }
+        let quedan = std::fs::read_dir(ruta.parent().expect("carpeta")).expect("leer");
+        assert_eq!(quedan.count(), 1, "quedó un temporal");
     }
 
     fn codificar(muestras: &[f32], muestreo: u32) -> Vec<u8> {

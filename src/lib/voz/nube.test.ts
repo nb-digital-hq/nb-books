@@ -172,4 +172,49 @@ describe('la voz de un servicio, en el motor que la aplicación usa de verdad', 
 
     expect(revocadas).toEqual(['blob:nb-books/uno']);
   });
+
+  it('pausar mientras la frase se genera la deja callada hasta que se reanuda', async () => {
+    let entregar: (ruta: string) => void = () => {};
+    sintetizar.mockReturnValueOnce(new Promise<string>((r) => (entregar = r)));
+    const voz = new VozEnLaNube();
+    voz.hablar(TRAMO as never, OPCIONES as never, escuchaMuda as never);
+
+    voz.pausar();
+    entregar('/home/quien/.cache/nb-books/voz/sha256-abc.mp3');
+    await vi.waitFor(() => expect(fuentes).toHaveLength(1));
+    expect(reproducciones).toHaveLength(0);
+
+    voz.reanudar();
+    expect(reproducciones).toHaveLength(1);
+  });
+
+  it('una pausa pedida durante la generación no calla la frase siguiente', async () => {
+    const voz = new VozEnLaNube();
+    voz.hablar(TRAMO as never, OPCIONES as never, escuchaMuda as never);
+    voz.pausar();
+    voz.hablar(TRAMO as never, OPCIONES as never, escuchaMuda as never);
+
+    await vi.waitFor(() => expect(reproducciones).toHaveLength(1));
+  });
+
+  it.each([
+    ['AbortError', false],
+    ['NotSupportedError', true]
+  ])('un rechazo %s al empezar cuenta como fallo: %s', async (nombre, esperado) => {
+    const play = vi
+      .spyOn(AudioDoble.prototype, 'play')
+      .mockRejectedValue(new DOMException('no', nombre));
+    let fallo = false;
+    const voz = new VozEnLaNube();
+    voz.hablar(
+      TRAMO as never,
+      OPCIONES as never,
+      { ...(escuchaMuda as object), alFallar: () => (fallo = true) } as never
+    );
+    await vi.waitFor(() => expect(play).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r));
+    play.mockRestore();
+
+    expect(fallo).toBe(esperado);
+  });
 });

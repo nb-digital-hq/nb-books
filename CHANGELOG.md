@@ -3,6 +3,12 @@
 All notable changes to NB Books are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.3] - 2027-01-01
+
+### Security
+
+- Updated `zbus`, used to talk to the Linux desktop (RUSTSEC-2026-0752).
+
 ## [1.1.2] - 2026-12-31
 
 ### Fixed
